@@ -1,9 +1,10 @@
-"""Reproducible end-to-end training, evaluation, and plotting pipeline."""
+"""Reproducible Experiment 7 pipeline using Dhaka 2026 and LibSignal intersection datasets."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 import matplotlib
@@ -14,12 +15,13 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 
 from src.data import (
-    DEFAULT_DATASET_PATH,
-    PROJECT_ROOT,
+    CORRIDOR_FEATURE_COLUMNS,
+    LIBSIGNAL_SCENARIOS,
     REAL_FEATURE_COLUMNS,
-    clean_traffic,
-    compute_hourly_arrival_profiles,
-    load_raw_traffic,
+    load_dhaka_hourly_profiles,
+    load_dhaka_metadata,
+    load_dhaka_panel,
+    load_libsignal_arrivals,
     make_synthetic_2d,
     prepare_supervised_dataset,
 )
@@ -33,23 +35,25 @@ from src.rl import (
     evaluate_controller,
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 PLOTS_DIR = ARTIFACTS_DIR / "plots"
 
-SCENARIOS = ("weekday_rush", "weekday_normal", "rainy_rush", "weekend")
 SCENARIO_LABELS = {
-    "weekday_rush": "Weekday Rush",
-    "weekday_normal": "Weekday Normal",
-    "rainy_rush": "Rainy Rush",
-    "weekend": "Weekend",
+    "hangzhou_07h": "Hangzhou 07:00\n(1,848 veh)",
+    "hangzhou_08h": "Hangzhou 08:00\n(2,231 veh, Peak)",
+    "hangzhou_10h": "Hangzhou 10:00\n(2,021 veh, Unseen)",
+    "cologne1": "Cologne 1\n(2,011 veh)",
 }
+
+TRAIN_SCENARIOS = ("hangzhou_07h", "hangzhou_08h", "cologne1")
 
 PALETTE = {
     "fixed": "#7F8C8D",
     "perceptron": "#E67E22",
     "decision_tree": "#2980B9",
     "mlp": "#8E44AD",
-    "q_learning": "#16A085",
+    "q_learning": "#0F766E",
 }
 
 
@@ -83,7 +87,7 @@ def _train_supervised_suite(
     seed: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     perceptron = Perceptron(learning_rate=0.02, max_epochs=35, seed=seed).fit(X_train, y_train)
-    tree = DecisionTree(max_depth=tree_depth, min_samples_split=15, max_thresholds=48).fit(
+    tree = DecisionTree(max_depth=tree_depth, min_samples_split=20, max_thresholds=48).fit(
         X_train, y_train
     )
     mlp = MLP(
@@ -110,42 +114,31 @@ def _train_supervised_suite(
     return metrics, models
 
 
-def _plot_hourly_profiles(profiles: dict[str, np.ndarray], raw_hourly: np.ndarray) -> None:
+def _plot_dhaka_profiles(profiles: dict[str, list[float]]) -> None:
     hours = np.arange(24)
-    fig, ax = plt.subplots(figsize=(9.2, 4.4))
-    ax.plot(
-        hours,
-        profiles["weekday_normal"],
-        "-o",
-        color="#2980B9",
-        lw=2.2,
-        ms=4,
-        label="Weekday Dry (UCI 492)",
-    )
-    ax.plot(
-        hours, profiles["weekend"], "-s", color="#16A085", lw=2.2, ms=4, label="Weekend (UCI 492)"
-    )
-    ax.plot(
-        hours,
-        profiles["rainy_rush"],
-        "--^",
-        color="#8E44AD",
-        lw=2.0,
-        ms=4,
-        label="Rainy Rush Scaled",
-    )
-    ax.axvspan(7, 10, color="#FDEBD0", alpha=0.5, label="Morning Peak")
-    ax.axvspan(16, 19, color="#FADBD8", alpha=0.45, label="Evening Peak")
+    all_mat = np.vstack(list(profiles.values()))
+    city_mean = all_mat.mean(axis=0)
+    city_p90 = np.quantile(all_mat, 0.90, axis=0)
+
+    preferred = ["Abdullahpur", "Airport", "Mirpur_12", "Kuril_Bishwaroad", "Uttara"]
+    selected = [name for name in preferred if name in profiles]
+    colors = ["#DC2626", "#D97706", "#1D4ED8", "#7C3AED", "#0F766E"]
+
+    fig, ax = plt.subplots(figsize=(9.8, 4.6))
+    for name, color in zip(selected, colors, strict=False):
+        ax.plot(
+            hours, profiles[name], "-o", lw=1.9, ms=3.5, color=color, label=name.replace("_", " ")
+        )
+    ax.plot(hours, city_mean, "--", lw=2.2, color="#111827", label="81-Corridor Mean")
+    ax.fill_between(hours, city_mean, city_p90, color="#CBD5E1", alpha=0.35, label="Mean–P90 Band")
     ax.set_xticks(hours)
-    ax.set_xlabel("Hour of Day (0–23)")
-    ax.set_ylabel("Normalized Demand Ratio")
-    ax.set_title(
-        "Empirical 24-Hour Traffic Curves (UCI 492, Bimodal Rush Hours)"
-        f" — Overall Peak: {int(raw_hourly.max()):,} veh/hr"
-    )
-    ax.legend(ncol=3, fontsize=8.5, frameon=True)
+    ax.set_ylim(0.95, 2.82)
+    ax.set_xlabel("Hour of Day (0–23, Dhaka Local Time)")
+    ax.set_ylabel("Google Congestion Index (MCI)")
+    ax.set_title("Real 2026 Dhaka Workday Congestion Profiles (81 Corridors, Zenodo 25203661)")
+    ax.legend(ncol=4, fontsize=8.2, frameon=True, loc="upper left")
     fig.tight_layout()
-    fig.savefig(PLOTS_DIR / "01_hourly_demand_profiles.png", dpi=160)
+    fig.savefig(PLOTS_DIR / "01_dhaka_2026_profiles.png", dpi=160)
     plt.close(fig)
 
 
@@ -205,10 +198,7 @@ def _plot_boundaries() -> dict[str, dict[str, float]]:
             )
             ax.set_xticks([])
             ax.set_yticks([])
-            if row == 0:
-                ax.set_title(f"{name}\nAcc: {acc:.1%}")
-            else:
-                ax.set_title(f"Acc: {acc:.1%}")
+            ax.set_title(f"{name}\nAcc: {acc:.1%}" if row == 0 else f"Acc: {acc:.1%}")
             if col == 0:
                 ax.set_ylabel(kind_titles[kind], fontweight="bold")
 
@@ -224,17 +214,16 @@ def _plot_boundaries() -> dict[str, dict[str, float]]:
     return results
 
 
-def _plot_uci_results(
+def _plot_dhaka_results(
     bin_metrics: dict[str, Any],
     multi_metrics: dict[str, Any],
     bin_mlp: MLP,
     bin_perceptron: Perceptron,
 ) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.1))
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 4.2))
 
-    # Panel 1: MLP Backpropagation loss curve
     epochs = np.arange(1, len(bin_mlp.loss_history_) + 1)
-    axes[0].plot(epochs, bin_mlp.loss_history_, color=PALETTE["mlp"], lw=2.2, label="Train CE Loss")
+    axes[0].plot(epochs, bin_mlp.loss_history_, color=PALETTE["mlp"], lw=2.2)
     ax_r = axes[0].twinx()
     ax_r.plot(
         epochs,
@@ -242,21 +231,18 @@ def _plot_uci_results(
         color=PALETTE["q_learning"],
         ls="--",
         lw=1.8,
-        label="Train Acc (%)",
     )
     axes[0].set_xlabel("Epoch")
     axes[0].set_ylabel("Cross-Entropy Loss", color=PALETTE["mlp"])
-    ax_r.set_ylabel("Accuracy (%)", color=PALETTE["q_learning"])
-    axes[0].set_title("MLP Backprop Convergence (UCI Binary)")
+    ax_r.set_ylabel("Train Accuracy (%)", color=PALETTE["q_learning"])
+    axes[0].set_title("MLP Backprop Convergence (Dhaka 2026)")
 
-    # Panel 2: Perceptron error curve showing oscillation on nonlinear real data
     p_epochs = np.arange(1, len(bin_perceptron.error_history_) + 1)
     axes[1].plot(p_epochs, bin_perceptron.error_history_, color=PALETTE["perceptron"], lw=2.0)
     axes[1].set_xlabel("Epoch")
     axes[1].set_ylabel("Misclassified Samples / Epoch")
-    axes[1].set_title("Perceptron Errors (Nonlinear UCI Data)")
+    axes[1].set_title("Perceptron Errors (Nonlinear Dhaka Data)")
 
-    # Panel 3: Test accuracy comparison across binary & 3-class tasks
     labels = ["Perceptron", "Decision Tree", "MLP Backprop"]
     keys = ["perceptron", "decision_tree", "mlp"]
     bin_acc = [bin_metrics[k]["accuracy"] * 100 for k in keys]
@@ -264,12 +250,12 @@ def _plot_uci_results(
     x = np.arange(len(labels))
     w = 0.34
     b1 = axes[2].bar(x - w / 2, bin_acc, w, color="#2980B9", label="Binary (2-class)")
-    b2 = axes[2].bar(x + w / 2, multi_acc, w, color="#8E44AD", label="Congestion (3-class)")
+    b2 = axes[2].bar(x + w / 2, multi_acc, w, color="#8E44AD", label="MCI Tiers (3-class)")
     axes[2].set_xticks(x)
     axes[2].set_xticklabels(labels, fontsize=9)
-    axes[2].set_ylim(0, 120)
+    axes[2].set_ylim(0, 118)
     axes[2].set_ylabel("Test Accuracy (%)")
-    axes[2].set_title("UCI 492 Test Accuracy Comparison")
+    axes[2].set_title("Dhaka 2026 Test Accuracy Comparison")
     axes[2].legend(loc="upper center", ncol=2, fontsize=8, frameon=True)
     for bar in (*b1, *b2):
         h = bar.get_height()
@@ -279,40 +265,37 @@ def _plot_uci_results(
             f"{h:.1f}%",
             ha="center",
             va="bottom",
-            fontsize=7.5,
+            fontsize=7.6,
         )
 
     fig.tight_layout()
-    fig.savefig(PLOTS_DIR / "03_uci_training_and_benchmark.png", dpi=160)
+    fig.savefig(PLOTS_DIR / "03_dhaka_training_and_benchmark.png", dpi=160)
     plt.close(fig)
 
 
-def _moving_avg(values: list[float], window: int = 25) -> np.ndarray:
+def _moving_avg(values: list[float], window: int = 30) -> np.ndarray:
     arr = np.asarray(values, dtype=np.float64)
     if len(arr) < window:
         return arr
-    kernel = np.ones(window) / window
-    return np.convolve(arr, kernel, mode="valid")
+    return np.convolve(arr, np.ones(window) / window, mode="valid")
 
 
 def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, Any]]) -> None:
     fig = plt.figure(figsize=(13.6, 8.2))
-    gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.12], hspace=0.40, wspace=0.48)
+    gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.15], hspace=0.42, wspace=0.48)
 
-    # Top-left: Q-Learning reward curve
     ax_rew = fig.add_subplot(gs[0, 0])
     ep = np.arange(1, len(agent.episode_rewards_) + 1)
-    ax_rew.plot(ep, agent.episode_rewards_, color="#A3E4D7", lw=0.8, alpha=0.8, label="Episode")
-    ma = _moving_avg(agent.episode_rewards_, window=30)
+    ax_rew.plot(ep, agent.episode_rewards_, color="#99F6E4", lw=0.7, alpha=0.8, label="Episode")
+    ma = _moving_avg(agent.episode_rewards_, window=35)
     ax_rew.plot(
-        np.arange(30, len(ep) + 1), ma, color=PALETTE["q_learning"], lw=2.2, label="30-ep MA"
+        np.arange(35, len(ep) + 1), ma, color=PALETTE["q_learning"], lw=2.2, label="35-ep MA"
     )
-    ax_rew.set_xlabel("Episode")
+    ax_rew.set_xlabel("Episode (rotated across 3 real flows)")
     ax_rew.set_ylabel("Total Reward")
     ax_rew.set_title("Q-Learning Reward Convergence")
     ax_rew.legend(fontsize=8)
 
-    # Top-middle & top-right: Learned policy heatmaps (Q(Switch) - Q(Keep))
     for phase_idx, phase_name in enumerate(("NS Green", "EW Green")):
         ax_hm = fig.add_subplot(gs[0, 1 + phase_idx])
         adv = np.zeros((5, 5), dtype=np.float64)
@@ -324,18 +307,24 @@ def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, A
         im = ax_hm.imshow(adv, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
         for r in range(5):
             for c in range(5):
-                label = "S" if adv[r, c] > 0 else "K"
-                ax_hm.text(c, r, label, ha="center", va="center", fontsize=8, fontweight="bold")
+                ax_hm.text(
+                    c,
+                    r,
+                    "S" if adv[r, c] > 0 else "K",
+                    ha="center",
+                    va="center",
+                    fontsize=8,
+                    fontweight="bold",
+                )
         ax_hm.set_xticks(range(5))
         ax_hm.set_yticks(range(5))
-        ax_hm.set_xticklabels(["0", "1–4", "5–10", "11–18", "19+"], fontsize=8)
-        ax_hm.set_yticklabels(["0", "1–4", "5–10", "11–18", "19+"], fontsize=8)
+        ax_hm.set_xticklabels(["0", "1–6", "7–14", "15–26", "27+"], fontsize=7.5)
+        ax_hm.set_yticklabels(["0", "1–6", "7–14", "15–26", "27+"], fontsize=7.5)
         ax_hm.set_xlabel("EW Queue Bucket")
         ax_hm.set_ylabel("NS Queue Bucket")
         ax_hm.set_title(f"{phase_name} Policy (S=Switch, K=Keep)", fontsize=10)
         fig.colorbar(im, ax=ax_hm, fraction=0.046, pad=0.05)
 
-    # Bottom wide: Wait-time comparison across all 4 scenarios
     ax_bar = fig.add_subplot(gs[1, :])
     methods = [
         ("fixed", "Fixed Timer"),
@@ -344,97 +333,101 @@ def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, A
         ("mlp", "MLP (Backprop)"),
         ("q_learning", "Q-Learning (RL)"),
     ]
-    x = np.arange(len(SCENARIOS))
+    x = np.arange(len(LIBSIGNAL_SCENARIOS))
     width = 0.155
+    ymax = max(
+        rl_benchmarks[sc][m]["avg_wait_mean"] for sc in LIBSIGNAL_SCENARIOS for m, _ in methods
+    )
     for idx, (m_key, m_label) in enumerate(methods):
-        means = [rl_benchmarks[sc][m_key]["avg_wait_mean"] for sc in SCENARIOS]
-        stds = [rl_benchmarks[sc][m_key]["avg_wait_std"] for sc in SCENARIOS]
-        offset = (idx - 2) * width
-        bars = ax_bar.bar(
-            x + offset,
-            means,
-            width,
-            yerr=stds,
-            capsize=2.5,
-            color=PALETTE[m_key],
-            label=m_label,
-        )
-        for bar, err in zip(bars, stds, strict=True):
+        means = [rl_benchmarks[sc][m_key]["avg_wait_mean"] for sc in LIBSIGNAL_SCENARIOS]
+        bars = ax_bar.bar(x + (idx - 2) * width, means, width, color=PALETTE[m_key], label=m_label)
+        for bar in bars:
             h = bar.get_height()
             ax_bar.text(
                 bar.get_x() + bar.get_width() / 2,
-                h + err + 0.65,
-                f"{h:.1f}",
+                h + ymax * 0.018,
+                f"{h:.2f}",
                 ha="center",
                 va="bottom",
                 fontsize=7.3,
             )
 
     ax_bar.set_xticks(x)
-    ax_bar.set_xticklabels([SCENARIO_LABELS[sc] for sc in SCENARIOS], fontsize=10)
-    ax_bar.set_ylim(0, 48)
-    ax_bar.set_ylabel("Avg Wait Time (steps / vehicle — lower is better)")
-    ax_bar.set_title("4-Way Intersection Policy Benchmark Across Scenarios (30 Unseen Seeds)")
-    ax_bar.legend(ncol=5, loc="upper left", fontsize=8.5, frameon=True)
+    ax_bar.set_xticklabels([SCENARIO_LABELS[sc] for sc in LIBSIGNAL_SCENARIOS], fontsize=9.5)
+    ax_bar.set_ylim(0, ymax * 1.24)
+    ax_bar.set_ylabel("Avg Wait (15s steps / veh — lower is better)")
+    ax_bar.set_title(
+        "Real LibSignal 4-Way Intersection Benchmark (Exact Observed Vehicle Arrivals)"
+    )
+    ax_bar.legend(ncol=5, loc="upper center", fontsize=8.5, frameon=True)
 
-    fig.subplots_adjust(left=0.06, right=0.96, top=0.93, bottom=0.08)
-    fig.savefig(PLOTS_DIR / "04_q_learning_and_intersection_benchmark.png", dpi=160)
+    fig.subplots_adjust(left=0.085, right=0.96, top=0.93, bottom=0.10)
+    fig.savefig(PLOTS_DIR / "04_q_learning_and_libsignal_benchmark.png", dpi=160)
     plt.close(fig)
 
 
 def main() -> None:
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    for old_plot in (
+        "01_hourly_demand_profiles.png",
+        "03_uci_training_and_benchmark.png",
+        "04_q_learning_and_intersection_benchmark.png",
+    ):
+        old_path = PLOTS_DIR / old_plot
+        if old_path.exists():
+            old_path.unlink()
+
     _configure_matplotlib()
 
-    print("[1/5] Loading and cleaning UCI 492 traffic dataset...")
-    raw_df = load_raw_traffic(DEFAULT_DATASET_PATH)
-    clean_df = clean_traffic(raw_df)
-    profiles = compute_hourly_arrival_profiles(clean_df)
-    raw_hourly = clean_df.groupby("hour")["traffic_volume"].mean().to_numpy(dtype=np.float64)
-    _plot_hourly_profiles(profiles, raw_hourly)
+    print("[1/5] Loading real Dhaka 2026 spatiotemporal dataset...")
+    meta_df = load_dhaka_metadata()
+    profiles = load_dhaka_hourly_profiles()
+    panel_df = load_dhaka_panel(max_samples=25000, seed=42)
+    _plot_dhaka_profiles(profiles)
 
     dataset_summary = {
-        "source": "UCI ML Repository ID 492 (Metro Interstate Traffic Volume)",
-        "raw_rows": int(len(raw_df)),
-        "cleaned_rows": int(len(clean_df)),
-        "date_start": str(clean_df["date_time"].min()),
-        "date_end": str(clean_df["date_time"].max()),
+        "source": "Dhaka 2026 (Zenodo 10.5281/zenodo.25203661) + LibSignal",
+        "raw_corridors": 81,
+        "raw_timestamps": 8640,
+        "total_valid_obs": 699513,
+        "sampled_rows": int(len(panel_df)),
+        "date_start": str(panel_df["date_time"].min()),
+        "date_end": str(panel_df["date_time"].max()),
+        "n_features": len(REAL_FEATURE_COLUMNS),
+        "rainy_share": float(panel_df["is_rainy"].mean()),
         "binary_class_counts": {
-            "Free-Flow (<3400)": int((clean_df["congestion_binary"] == 0).sum()),
-            "Congested (>=3400)": int((clean_df["congestion_binary"] == 1).sum()),
+            "Free-Flow (class=1)": int((panel_df["congestion_binary"] == 0).sum()),
+            "Congested (class>=2)": int((panel_df["congestion_binary"] == 1).sum()),
         },
         "multiclass_counts": {
-            "Low (<2200)": int((clean_df["congestion_level"] == 0).sum()),
-            "Medium (2200-4599)": int((clean_df["congestion_level"] == 1).sum()),
-            "High (>=4600)": int((clean_df["congestion_level"] == 2).sum()),
+            "Low (MCI<1.08)": int((panel_df["congestion_level"] == 0).sum()),
+            "Medium (1.08-1.619)": int((panel_df["congestion_level"] == 1).sum()),
+            "High (MCI>=1.62)": int((panel_df["congestion_level"] == 2).sum()),
         },
-        "volume_stats": {
-            "min": int(clean_df["traffic_volume"].min()),
-            "median": float(clean_df["traffic_volume"].median()),
-            "mean": float(clean_df["traffic_volume"].mean()),
-            "max": int(clean_df["traffic_volume"].max()),
+        "libsignal_vehicles": {
+            sc: int(load_libsignal_arrivals(sc).sum()) for sc in LIBSIGNAL_SCENARIOS
         },
     }
 
     print("[2/5] Running linear vs nonlinear 2D classification benchmarks...")
     synthetic_results = _plot_boundaries()
 
-    print("[3/5] Training Perceptron, Decision Tree, and MLP on UCI 492...")
-    bin_split = prepare_supervised_dataset(clean_df, task="binary", max_samples=12000, seed=42)
+    print("[3/5] Training Perceptron, Decision Tree, and MLP on Dhaka 2026...")
+    bin_split = prepare_supervised_dataset(panel_df, task="binary", max_samples=15000, seed=42)
     bin_metrics, bin_models = _train_supervised_suite(
         bin_split.X_train,
         bin_split.y_train,
         bin_split.X_test,
         bin_split.y_test,
         n_classes=2,
-        tree_depth=6,
+        tree_depth=7,
         mlp_dims=(32, 16),
-        mlp_epochs=60,
+        mlp_epochs=65,
         seed=42,
     )
 
     multi_split = prepare_supervised_dataset(
-        clean_df, task="multiclass", max_samples=12000, seed=42
+        panel_df, task="multiclass", max_samples=15000, seed=42
     )
     multi_metrics, multi_models = _train_supervised_suite(
         multi_split.X_train,
@@ -442,34 +435,29 @@ def main() -> None:
         multi_split.X_test,
         multi_split.y_test,
         n_classes=3,
-        tree_depth=7,
+        tree_depth=8,
         mlp_dims=(32, 16),
-        mlp_epochs=70,
+        mlp_epochs=75,
         seed=42,
     )
-    _plot_uci_results(bin_metrics, multi_metrics, bin_models["mlp"], bin_models["perceptron"])
+    _plot_dhaka_results(bin_metrics, multi_metrics, bin_models["mlp"], bin_models["perceptron"])
 
-    print("[4/5] Training Q-Learning agent and supervised intersection controllers...")
-    train_env = TrafficIntersectionEnv(
-        profiles["weekday_rush"], scenario="weekday_rush", episode_steps=240, seed=42
-    )
+    print("[4/5] Training Q-Learning & baselines on real LibSignal arrival streams...")
+    arrivals_map = {sc: load_libsignal_arrivals(sc) for sc in LIBSIGNAL_SCENARIOS}
+    train_envs = [
+        TrafficIntersectionEnv(arrivals_map[sc], scenario=sc, seed=42) for sc in TRAIN_SCENARIOS
+    ]
     q_agent = QLearningAgent(
-        alpha=0.20,
-        alpha_end=0.02,
-        gamma=0.90,
+        alpha=0.18,
+        alpha_end=0.015,
+        gamma=0.92,
         epsilon_start=1.0,
-        epsilon_end=0.03,
-        epsilon_decay=0.992,
+        epsilon_end=0.02,
+        epsilon_decay=0.994,
         seed=42,
-    ).train(train_env, episodes=700, seed=42)
+    ).train(train_envs, episodes=900, seed=42)
 
-    X_im, y_im, im_mean, im_std = collect_imitation_dataset(
-        TrafficIntersectionEnv(
-            profiles["weekday_rush"], scenario="weekday_rush", episode_steps=240
-        ),
-        episodes=35,
-        seed=123,
-    )
+    X_im, y_im, im_mean, im_std = collect_imitation_dataset(train_envs, episodes=45, seed=123)
     n_split = int(0.8 * len(y_im))
     ctrl_metrics, ctrl_models = _train_supervised_suite(
         X_im[:n_split],
@@ -492,29 +480,31 @@ def main() -> None:
     }
 
     rl_benchmarks: dict[str, dict[str, Any]] = {}
-    for scenario in SCENARIOS:
+    for scenario in LIBSIGNAL_SCENARIOS:
         rl_benchmarks[scenario] = {}
         for name, ctrl in controllers.items():
-            eval_env = TrafficIntersectionEnv(
-                profiles[scenario], scenario=scenario, episode_steps=240
-            )
-            summary = evaluate_controller(ctrl, eval_env, episodes=30, base_seed=1000)
+            eval_env = TrafficIntersectionEnv(arrivals_map[scenario], scenario=scenario)
+            summary = evaluate_controller(ctrl, eval_env, episodes=1, random_offset=False)
             rl_benchmarks[scenario][name] = asdict(summary)
 
     _plot_rl_results(q_agent, rl_benchmarks)
 
     print("[5/5] Saving artifacts/metrics.json and artifacts/models.json...")
     tree_bin: DecisionTree = bin_models["decision_tree"]
+    corridor_records = {
+        row["location"]: [float(row[c]) for c in CORRIDOR_FEATURE_COLUMNS]
+        for _, row in meta_df.sort_values("location").iterrows()
+    }
     metrics_payload = {
         "dataset": dataset_summary,
         "synthetic_2d": synthetic_results,
-        "uci_binary": bin_metrics,
-        "uci_multiclass": multi_metrics,
-        "uci_binary_feature_importances": {
+        "dhaka_binary": bin_metrics,
+        "dhaka_multiclass": multi_metrics,
+        "dhaka_binary_feature_importances": {
             feat: float(imp)
             for feat, imp in zip(REAL_FEATURE_COLUMNS, tree_bin.feature_importances_, strict=True)
         },
-        "uci_binary_tree_rules": tree_bin.export_rules(
+        "dhaka_binary_tree_rules": tree_bin.export_rules(
             bin_split.feature_names, bin_split.class_names, max_depth=3
         ),
         "controller_imitation_accuracy": {k: v["accuracy"] for k, v in ctrl_metrics.items()},
@@ -523,9 +513,11 @@ def main() -> None:
     (ARTIFACTS_DIR / "metrics.json").write_text(json.dumps(metrics_payload, indent=2))
 
     models_payload = {
-        "profiles": {k: v.tolist() for k, v in profiles.items()},
+        "arrivals": {sc: arrivals_map[sc].tolist() for sc in LIBSIGNAL_SCENARIOS},
+        "corridors": corridor_records,
+        "corridor_feature_columns": CORRIDOR_FEATURE_COLUMNS,
         "q_agent": q_agent.to_dict(),
-        "uci_binary": {
+        "dhaka_binary": {
             "feature_names": list(bin_split.feature_names),
             "class_names": list(bin_split.class_names),
             "mean": bin_split.mean.tolist(),
@@ -534,7 +526,7 @@ def main() -> None:
             "decision_tree": bin_models["decision_tree"].to_dict(),
             "mlp": bin_models["mlp"].to_dict(),
         },
-        "uci_multiclass": {
+        "dhaka_multiclass": {
             "feature_names": list(multi_split.feature_names),
             "class_names": list(multi_split.class_names),
             "mean": multi_split.mean.tolist(),
@@ -553,20 +545,25 @@ def main() -> None:
     }
     (ARTIFACTS_DIR / "models.json").write_text(json.dumps(models_payload))
 
-    print("\n=== SUMMARY ===")
-    for sc in SCENARIOS:
+    print("\n=== SUMMARY (Dhaka 2026 + LibSignal) ===")
+    for sc in LIBSIGNAL_SCENARIOS:
         fx_w = rl_benchmarks[sc]["fixed"]["avg_wait_mean"]
         rl_w = rl_benchmarks[sc]["q_learning"]["avg_wait_mean"]
-        reduction = 100.0 * (fx_w - rl_w) / fx_w
-        print(f"{SCENARIO_LABELS[sc]:16s} | Fixed={fx_w:.2f} | Q={rl_w:.2f} ({reduction:+.1f}%)")
+        dt_w = rl_benchmarks[sc]["decision_tree"]["avg_wait_mean"]
+        ml_w = rl_benchmarks[sc]["mlp"]["avg_wait_mean"]
+        red = 100.0 * (fx_w - rl_w) / fx_w
+        print(
+            f"{sc:14s} | Fix={fx_w:.2f} | DT={dt_w:.2f} | "
+            f"MLP={ml_w:.2f} | Q={rl_w:.2f} ({red:+.1f}%)"
+        )
     print(
-        "UCI Binary Acc:   "
+        "Dhaka Binary Acc:  "
         f"Perceptron={bin_metrics['perceptron']['accuracy']:.3f}, "
         f"DT={bin_metrics['decision_tree']['accuracy']:.3f}, "
         f"MLP={bin_metrics['mlp']['accuracy']:.3f}"
     )
     print(
-        "UCI 3-Class Acc:  "
+        "Dhaka 3-Class Acc: "
         f"Perceptron={multi_metrics['perceptron']['accuracy']:.3f}, "
         f"DT={multi_metrics['decision_tree']['accuracy']:.3f}, "
         f"MLP={multi_metrics['mlp']['accuracy']:.3f}"
