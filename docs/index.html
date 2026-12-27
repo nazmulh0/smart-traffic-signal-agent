@@ -16,7 +16,7 @@
         <span class="signal-dot" aria-hidden="true"></span>
         <div>
           <h1>Smart Traffic Signal Control Agent</h1>
-          <p class="subtitle">From-scratch NumPy Q-Learning, MLP, Decision Tree, and Perceptron on Dhaka 2026 and LibSignal data</p>
+          <p class="subtitle">From-scratch NumPy 4-phase Q-Learning (Bangladesh LHT, protected turns), MLP, Decision Tree, and Perceptron</p>
         </div>
       </div>
       <div class="topbar-links">
@@ -41,10 +41,10 @@
         <label class="field">
           <span>Real intersection stream</span>
           <select id="sim-scenario">
-            <option value="hangzhou_07h">Hangzhou 07:00 (1,848 real veh)</option>
-            <option value="hangzhou_08h" selected>Hangzhou 08:00 (2,231 real veh, peak)</option>
-            <option value="hangzhou_10h">Hangzhou 10:00 (2,021 real veh, unseen)</option>
-            <option value="cologne1">Cologne 1 (2,011 real veh)</option>
+            <option value="hangzhou_07h">Hangzhou 07:00 (1,848 veh, 274 turn)</option>
+            <option value="hangzhou_08h" selected>Hangzhou 08:00 (2,231 veh, 333 turn)</option>
+            <option value="hangzhou_10h">Hangzhou 10:00 (2,021 veh, unseen)</option>
+            <option value="cologne1">Cologne 1 (2,011 veh, 1,098 turn)</option>
           </select>
         </label>
         <label class="field">
@@ -54,13 +54,13 @@
             <option value="mlp">MLP (backpropagation)</option>
             <option value="decision_tree">Decision tree (CART)</option>
             <option value="perceptron">Perceptron (linear)</option>
-            <option value="fixed">Fixed timer (6-step)</option>
+            <option value="fixed">Fixed 4-phase (5/2/5/2)</option>
           </select>
         </label>
         <label class="field">
           <span>Agent B (right)</span>
           <select id="sim-agent-b">
-            <option value="fixed" selected>Fixed timer (6-step)</option>
+            <option value="fixed" selected>Fixed 4-phase (5/2/5/2)</option>
             <option value="q_learning">Q-Learning (RL)</option>
             <option value="mlp">MLP (backpropagation)</option>
             <option value="decision_tree">Decision tree (CART)</option>
@@ -133,6 +133,9 @@
         <div class="chart-legend">
           <span><i class="swatch" style="background:#0f766e"></i><span id="legend-a">Agent A</span></span>
           <span><i class="swatch" style="background:#dc2626"></i><span id="legend-b">Agent B</span></span>
+          <span><i class="swatch" style="background:#38bdf8"></i>NS straight</span>
+          <span><i class="swatch" style="background:#fbbf24"></i>EW straight</span>
+          <span><i class="swatch" style="background:#c084fc"></i>Protected turn (LHT)</span>
         </div>
       </div>
     </section>
@@ -274,29 +277,29 @@
     <!-- TAB 4: Q-TABLE & REAL LIBSIGNAL BENCHMARKS -->
     <section id="tab-qtable" class="panel" role="tabpanel">
       <div class="section-intro">
-        <h2>Learned Q-Learning policy and real LibSignal evaluation</h2>
-        <p>Trained autonomously by rotating across Hangzhou 07:00, Hangzhou 08:00, and Cologne 1, then evaluated on exact real camera/detector arrivals including completely unseen Hangzhou 10:00.</p>
+        <h2>4-phase Q-Learning policy and 8-lane LibSignal evaluation</h2>
+        <p>Trained autonomously across Hangzhou 07:00, Hangzhou 08:00, and Cologne 1 with 96 rank-gap states (current phase, heaviest waiting phase, empty flag, queue gap), then evaluated on exact observed straight and turning arrivals including unseen Hangzhou 10:00.</p>
       </div>
 
       <div class="two-col">
         <div class="surface-box">
           <div class="box-head">
-            <span>NS green policy heatmap (Q(Switch) − Q(Keep))</span>
+            <span>Learned policy matrix (active phase not empty, gap ≥ 7)</span>
             <span class="mono" id="hm-readout">Hover a cell</span>
           </div>
           <div id="hm-ns" class="heatmap-wrap"></div>
         </div>
         <div class="surface-box">
           <div class="box-head">
-            <span>EW green policy heatmap (Q(Switch) − Q(Keep))</span>
-            <span class="mono">Blue = Keep, Red = Switch</span>
+            <span>Learned policy matrix (active phase empty, gap ≥ 7)</span>
+            <span class="mono">Rows = Current, Cols = Heaviest</span>
           </div>
           <div id="hm-ew" class="heatmap-wrap"></div>
         </div>
       </div>
 
       <div class="surface-box">
-        <div class="box-head"><span>Exact real-flow benchmark across Hangzhou and Cologne (avg wait in 15s steps/veh, lower is better)</span></div>
+        <div class="box-head"><span>Exact 8-lane protected-turn benchmark (avg wait in 15s steps/veh, lower is better)</span></div>
         <div class="table-wrap">
           <table id="rl-bench-table"></table>
         </div>
@@ -304,12 +307,12 @@
 
       <div class="surface-box">
         <div class="box-head"><span>Reward convergence and scenario plot</span></div>
-        <img class="report-img" src="plots/04_q_learning_and_libsignal_benchmark.png" alt="Q-Learning reward convergence, policy heatmaps, and real LibSignal benchmark">
+        <img class="report-img" src="plots/04_q_learning_and_libsignal_benchmark.png" alt="4-phase Q-Learning reward convergence, policy matrix, and real LibSignal benchmark">
       </div>
 
       <div class="surface-box">
         <div class="box-head">
-          <span>Full 50-state learned Q-table</span>
+          <span>Full 96-state learned Q-table</span>
           <span class="mono" id="clone-summary"></span>
         </div>
         <div class="table-wrap scroll-y">

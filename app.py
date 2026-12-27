@@ -1,4 +1,4 @@
-"""Interactive Streamlit dashboard for the Dhaka 2026 + LibSignal Traffic Signal Agent."""
+"""Interactive Streamlit dashboard for the 4-phase LHT Dhaka 2026 + LibSignal signal agent."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from matplotlib.colors import ListedColormap
 from src.data import REAL_FEATURE_COLUMNS, make_synthetic_2d
 from src.models import MLP, DecisionTree, Perceptron
 from src.rl import (
+    PHASE_NAMES,
     FixedTimerController,
     QLearningAgent,
     StepInfo,
@@ -29,24 +30,24 @@ ARTIFACTS = ROOT / "artifacts"
 PLOTS = ARTIFACTS / "plots"
 
 SCENARIO_LABELS = {
-    "hangzhou_07h": "Hangzhou 07:00 (1,848 real veh)",
-    "hangzhou_08h": "Hangzhou 08:00 (2,231 real veh, Peak)",
-    "hangzhou_10h": "Hangzhou 10:00 (2,021 real veh, Unseen)",
-    "cologne1": "Cologne 1 (2,011 real veh)",
+    "hangzhou_07h": "Hangzhou 07:00 (1,848 veh, 274 turn)",
+    "hangzhou_08h": "Hangzhou 08:00 (2,231 veh, 333 turn)",
+    "hangzhou_10h": "Hangzhou 10:00 (2,021 veh, Unseen)",
+    "cologne1": "Cologne 1 (2,011 veh, 1,098 turn)",
 }
 
 CONTROLLER_LABELS = {
-    "q_learning": "Q-Learning (Autonomous RL)",
+    "q_learning": "Q-Learning (4-Phase RL)",
     "mlp": "MLP (Backpropagation)",
     "decision_tree": "Decision Tree (CART)",
     "perceptron": "Perceptron (Linear)",
-    "fixed": "Fixed Timer (6-step cycle)",
+    "fixed": "Fixed 4-Phase Timer (5/2/5/2)",
 }
 
-BUCKET_LABELS = ["0", "1–6", "7–14", "15–26", "27+"]
+GAP_LABELS = ["0–2", "3–6", "7+"]
 
 st.set_page_config(
-    page_title="Smart Traffic Signal Agent — Dhaka 2026 + LibSignal",
+    page_title="Smart Traffic Signal Agent — 4-Phase LHT",
     page_icon="🚦",
     layout="wide",
 )
@@ -70,86 +71,109 @@ def build_controllers(models_raw: dict[str, Any]) -> dict[str, Any]:
             DecisionTree.from_dict(clones["decision_tree"]), mean, std
         ),
         "perceptron": SupervisedController(Perceptron.from_dict(clones["perceptron"]), mean, std),
-        "fixed": FixedTimerController(cycle_steps=6),
+        "fixed": FixedTimerController(),
     }
 
 
 def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_steps: int) -> str:
-    """Build a crisp inline SVG 4-way intersection with queued vehicle icons."""
-    n_q, s_q, e_q, w_q = info.queues
-    ns_green = info.phase == 0
-    ns_color = "#10B981" if ns_green else "#EF4444"
-    ew_color = "#EF4444" if ns_green else "#10B981"
-    phase_text = "NS GREEN" if ns_green else "EW GREEN"
+    """Render an 8-lane Bangladesh left-hand traffic (LHT) 4-phase intersection SVG."""
+    ns, nt, ss, st_q, es, et, ws, wt = info.queues
+    p = info.phase
+    c_ns_s = "#10B981" if p == 0 else "#EF4444"
+    c_ns_t = "#F59E0B" if p == 1 else "#EF4444"
+    c_ew_s = "#10B981" if p == 2 else "#EF4444"
+    c_ew_t = "#F59E0B" if p == 3 else "#EF4444"
 
     cars: list[str] = []
-    for i in range(min(n_q, 10)):
-        y = 112 - i * 10
-        cars.append(f'<rect x="163" y="{y}" width="12" height="7" rx="2" fill="#38BDF8"/>')
-    for i in range(min(s_q, 10)):
-        y = 221 + i * 10
-        cars.append(f'<rect x="185" y="{y}" width="12" height="7" rx="2" fill="#38BDF8"/>')
-    for i in range(min(w_q, 10)):
-        x = 112 - i * 10
-        cars.append(f'<rect x="{x}" y="185" width="7" height="12" rx="2" fill="#FBBF24"/>')
-    for i in range(min(e_q, 10)):
-        x = 221 + i * 10
-        cars.append(f'<rect x="{x}" y="163" width="7" height="12" rx="2" fill="#FBBF24"/>')
+    # LHT: vehicles drive on the LEFT side of each approach direction.
+    # North->South (heading down): outer left x=216, inner turn x=196
+    for i in range(min(ns, 7)):
+        cars.append(
+            f'<rect x="218" y="{104 - i * 11}" width="12" height="7" rx="2" fill="#38BDF8"/>'
+        )
+    for i in range(min(nt, 7)):
+        cars.append(
+            f'<rect x="196" y="{104 - i * 11}" width="12" height="7" rx="2" fill="#C084FC"/>'
+        )
+    # South->North (heading up): outer left x=132, inner turn x=154
+    for i in range(min(ss, 7)):
+        cars.append(
+            f'<rect x="130" y="{248 + i * 11}" width="12" height="7" rx="2" fill="#38BDF8"/>'
+        )
+    for i in range(min(st_q, 7)):
+        cars.append(
+            f'<rect x="152" y="{248 + i * 11}" width="12" height="7" rx="2" fill="#C084FC"/>'
+        )
+    # East->West (heading left): outer left y=218, inner turn y=196
+    for i in range(min(es, 7)):
+        cars.append(
+            f'<rect x="{248 + i * 11}" y="218" width="7" height="12" rx="2" fill="#FBBF24"/>'
+        )
+    for i in range(min(et, 7)):
+        cars.append(
+            f'<rect x="{248 + i * 11}" y="196" width="7" height="12" rx="2" fill="#C084FC"/>'
+        )
+    # West->East (heading right): outer left y=130, inner turn y=152
+    for i in range(min(ws, 7)):
+        cars.append(
+            f'<rect x="{104 - i * 11}" y="130" width="7" height="12" rx="2" fill="#FBBF24"/>'
+        )
+    for i in range(min(wt, 7)):
+        cars.append(
+            f'<rect x="{104 - i * 11}" y="152" width="7" height="12" rx="2" fill="#C084FC"/>'
+        )
 
     mins, secs = divmod(info.tick * 15, 60)
     cars_svg = "\n".join(cars)
-    status_line = (
-        '<text x="180" y="346" text-anchor="middle" font-size="11" '
-        'font-weight="700" fill="#D97706">SWITCHED (clearance loss)</text>'
+    status = (
+        "SWITCHED (clearance loss)"
         if info.switched
-        else f'<text x="180" y="346" text-anchor="middle" font-size="11" fill="#64748B">'
-        f"Minute {mins:02d}:{secs:02d} • Tick {step_idx + 1}/{total_steps}</text>"
+        else f"Min {mins:02d}:{secs:02d} • Tick {step_idx + 1}/{total_steps} • LHT 4-phase"
     )
+    status_color = "#D97706" if info.switched else "#64748B"
 
     return f"""
-    <svg viewBox="0 0 360 360" width="100%" style="max-width:390px;background:#F1F5F9;
+    <svg viewBox="0 0 360 360" width="100%" style="max-width:400px;background:#F1F5F9;
          border-radius:14px;border:1px solid #CBD5E1;display:block;margin:auto;">
-      <rect x="140" y="0" width="80" height="360" fill="#334155"/>
-      <rect x="0" y="140" width="360" height="80" fill="#334155"/>
-      <line x1="180" y1="0" x2="180" y2="140" stroke="#F8FAFC" stroke-dasharray="8 8"
-            stroke-width="2"/>
-      <line x1="180" y1="220" x2="180" y2="360" stroke="#F8FAFC" stroke-dasharray="8 8"
-            stroke-width="2"/>
-      <line x1="0" y1="180" x2="140" y2="180" stroke="#F8FAFC" stroke-dasharray="8 8"
-            stroke-width="2"/>
-      <line x1="220" y1="180" x2="360" y2="180" stroke="#F8FAFC" stroke-dasharray="8 8"
-            stroke-width="2"/>
-      <rect x="140" y="140" width="80" height="80" fill="#1E293B"/>
-      <circle cx="180" cy="130" r="8" fill="{ns_color}" stroke="#0F172A" stroke-width="2"/>
-      <circle cx="180" cy="230" r="8" fill="{ns_color}" stroke="#0F172A" stroke-width="2"/>
-      <circle cx="130" cy="180" r="8" fill="{ew_color}" stroke="#0F172A" stroke-width="2"/>
-      <circle cx="230" cy="180" r="8" fill="{ew_color}" stroke="#0F172A" stroke-width="2"/>
+      <rect x="122" y="0" width="116" height="360" fill="#334155"/>
+      <rect x="0" y="122" width="360" height="116" fill="#334155"/>
+      <line x1="180" y1="0" x2="180" y2="122" stroke="#F8FAFC" stroke-width="2"/>
+      <line x1="180" y1="238" x2="180" y2="360" stroke="#F8FAFC" stroke-width="2"/>
+      <line x1="0" y1="180" x2="122" y2="180" stroke="#F8FAFC" stroke-width="2"/>
+      <line x1="238" y1="180" x2="360" y2="180" stroke="#F8FAFC" stroke-width="2"/>
+      <rect x="122" y="122" width="116" height="116" fill="#1E293B"/>
+      <circle cx="224" cy="116" r="6" fill="{c_ns_s}"/>
+      <circle cx="202" cy="116" r="6" fill="{c_ns_t}"/>
+      <circle cx="136" cy="244" r="6" fill="{c_ns_s}"/>
+      <circle cx="158" cy="244" r="6" fill="{c_ns_t}"/>
+      <circle cx="244" cy="224" r="6" fill="{c_ew_s}"/>
+      <circle cx="244" cy="202" r="6" fill="{c_ew_t}"/>
+      <circle cx="116" cy="136" r="6" fill="{c_ew_s}"/>
+      <circle cx="116" cy="158" r="6" fill="{c_ew_t}"/>
       {cars_svg}
-      <text x="180" y="18" text-anchor="middle" font-size="12" font-weight="700"
+      <text x="180" y="17" text-anchor="middle" font-size="11.5" font-weight="700"
             fill="#0F172A">{title}</text>
-      <text x="180" y="184" text-anchor="middle" font-size="10" font-weight="700"
-            fill="#F8FAFC">{phase_text}</text>
-      <rect x="234" y="16" width="110" height="24" rx="6" fill="#0F172A"/>
-      <text x="289" y="32" text-anchor="middle" font-size="11" font-weight="600"
-            fill="#F8FAFC">Total Q: {info.total_queue}</text>
-      <text x="122" y="54" text-anchor="end" font-size="12" font-weight="700"
-            fill="#0F172A">N: {n_q}</text>
-      <text x="238" y="314" text-anchor="start" font-size="12" font-weight="700"
-            fill="#0F172A">S: {s_q}</text>
-      <text x="24" y="130" text-anchor="start" font-size="12" font-weight="700"
-            fill="#0F172A">W: {w_q}</text>
-      <text x="336" y="238" text-anchor="end" font-size="12" font-weight="700"
-            fill="#0F172A">E: {e_q}</text>
-      {status_line}
+      <text x="180" y="176" text-anchor="middle" font-size="10.5" font-weight="700"
+            fill="#F8FAFC">{PHASE_NAMES[p].upper()}</text>
+      <text x="180" y="192" text-anchor="middle" font-size="9.5" fill="#CBD5E1">
+            Total Q: {info.total_queue}</text>
+      <text x="246" y="48" font-size="10.5" font-weight="700" fill="#0F172A">N S:{ns}/T:{nt}</text>
+      <text x="114" y="320" text-anchor="end" font-size="10.5" font-weight="700"
+            fill="#0F172A">S S:{ss}/T:{st_q}</text>
+      <text x="14" y="114" font-size="10.5" font-weight="700" fill="#0F172A">W S:{ws}/T:{wt}</text>
+      <text x="346" y="254" text-anchor="end" font-size="10.5" font-weight="700"
+            fill="#0F172A">E S:{es}/T:{et}</text>
+      <text x="180" y="346" text-anchor="middle" font-size="10" font-weight="600"
+            fill="{status_color}">{status}</text>
     </svg>
     """
 
 
 def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) -> None:
-    st.subheader("Side-by-Side Real LibSignal Intersection Replay")
+    st.subheader("Side-by-Side 4-Phase Protected-Turn Replay (Bangladesh LHT)")
     st.caption(
-        "Replays exact camera/loop-detector vehicle arrivals binned into 240 ticks of 15 seconds. "
-        "Hangzhou 10:00 is held out (unseen during Q-Learning training)."
+        "Vehicles keep to the left side of the road with separate straight (blue/amber) and "
+        "protected-turn (purple) lanes driven by exact LibSignal turning routes."
     )
 
     c1, c2, c3 = st.columns([1.6, 1.2, 1.2])
@@ -193,8 +217,7 @@ def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) ->
             "switches": float(sum(1 for s in trace if s.switched)),
         }
 
-    sum_a = summarize(trace_a)
-    sum_b = summarize(trace_b)
+    sum_a, sum_b = summarize(trace_a), summarize(trace_b)
     delta_wait = 100.0 * (sum_b["avg_wait"] - sum_a["avg_wait"]) / max(sum_b["avg_wait"], 1e-6)
 
     m1, m2, m3, m4 = st.columns(4)
@@ -205,9 +228,7 @@ def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) ->
     )
     m2.metric("Agent B Avg Wait (15s steps/veh)", f"{sum_b['avg_wait']:.2f}")
     m3.metric("Peak Queue (A vs B)", f"{int(sum_a['peak_q'])} vs {int(sum_b['peak_q'])}")
-    m4.metric(
-        "Overflow / Switches (A vs B)", f"{int(sum_a['overflow'])} / {int(sum_b['overflow'])}"
-    )
+    m4.metric("Overflow (A vs B)", f"{int(sum_a['overflow'])} vs {int(sum_b['overflow'])}")
 
     ctrl_col1, ctrl_col2 = st.columns([3, 1])
     step_idx = ctrl_col1.slider("Tick (15s each, 0–239 = full real hour)", 0, 239, 90)
@@ -215,7 +236,6 @@ def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) ->
 
     slot_a, slot_b = st.columns(2)
     ph_a, ph_b = slot_a.empty(), slot_b.empty()
-
     if play:
         for idx in range(60, 120):
             ph_a.markdown(
@@ -252,15 +272,15 @@ def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) ->
             CONTROLLER_LABELS[compare_key]: [s.total_queue for s in trace_b],
         }
     ).set_index("Tick")
-    st.markdown("**Total Waiting Queue Across Full Real Hour**")
+    st.markdown("**Total Waiting Queue Across Full Real Hour (All 8 Lanes)**")
     st.line_chart(queue_df, height=260)
 
 
 def _render_linear_nonlinear_tab() -> None:
-    st.subheader("Linear vs Nonlinear Classification Lab")
+    st.subheader("Linear vs Nonlinear Classification")
     st.caption(
-        "Shows why a single-layer Perceptron fails on nonlinear data while CART Decision Tree "
-        "and NumPy MLP (Backpropagation) succeed."
+        "Demonstrates why a single-layer Perceptron fails on nonlinear data while CART Decision "
+        "Tree and NumPy MLP (Backpropagation) succeed."
     )
 
     c1, c2, c3 = st.columns([1.2, 1.0, 1.0])
@@ -403,31 +423,20 @@ def _render_dhaka_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> No
         "Day of Week",
         options=list(range(7)),
         index=1,
-        format_func=lambda d: [
-            "Mon",
-            "Tue",
-            "Wed",
-            "Thu",
-            "Fri (wknd)",
-            "Sat (wknd)",
-            "Sun",
-        ][d],
+        format_func=lambda d: ["Mon", "Tue", "Wed", "Thu", "Fri (wknd)", "Sat (wknd)", "Sun"][d],
     )
     rain = p4.slider("NASA Rain (mm/h)", 0.0, 20.0, 0.0, 0.5)
 
-    is_weekend = int(dow in (4, 5))
-    is_rainy = int(rain > 0.0)
-    static_feats = models_raw["corridors"][corridor]
     raw_vec = np.array(
         [
             float(hour),
             np.sin(2.0 * np.pi * hour / 24.0),
             np.cos(2.0 * np.pi * hour / 24.0),
             float(dow),
-            float(is_weekend),
+            float(int(dow in (4, 5))),
             float(rain),
-            float(is_rainy),
-            *static_feats,
+            float(int(rain > 0.0)),
+            *models_raw["corridors"][corridor],
         ],
         dtype=np.float64,
     )
@@ -452,12 +461,12 @@ def _render_dhaka_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> No
 
 
 def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
-    st.subheader("Q-Learning Policy, Q-Table Explorer & Real LibSignal Benchmark")
+    st.subheader("4-Phase Q-Learning Policy, 96-State Q-Table & LibSignal Benchmarks")
 
     if (PLOTS / "04_q_learning_and_libsignal_benchmark.png").exists():
         st.image(str(PLOTS / "04_q_learning_and_libsignal_benchmark.png"))
 
-    st.markdown("### Real Intersection Evaluation (Exact Observed Vehicle Arrivals)")
+    st.markdown("### Exact 8-Lane Protected-Turn Evaluation")
     bench = metrics["rl_benchmarks"]
     table_rows = []
     for sc_key, sc_label in SCENARIO_LABELS.items():
@@ -479,28 +488,29 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
             )
     st.dataframe(pd.DataFrame(table_rows), width="stretch", hide_index=True)
 
-    st.markdown("### Behavioral Cloning Accuracy vs Queue-Pressure Teacher")
+    st.markdown("### 4-Class Behavioral Cloning Accuracy vs Max-Pressure Teacher")
     im_acc = metrics["controller_imitation_accuracy"]
     c1, c2, c3 = st.columns(3)
     c1.metric("Perceptron vs Teacher", f"{im_acc['perceptron']:.1%}")
     c2.metric("Decision Tree vs Teacher", f"{im_acc['decision_tree']:.1%}")
     c3.metric("MLP (Backprop) vs Teacher", f"{im_acc['mlp']:.1%}")
 
-    st.markdown("### Learned 50-State Q-Table")
+    st.markdown("### Learned 96-State Rank-Gap Q-Table")
     agent = QLearningAgent.from_dict(models_raw["q_agent"])
     q_rows = []
     for state_id in range(agent.n_states):
-        ns_b, ew_b, phase = TrafficIntersectionEnv.decode_state(state_id)
-        q_keep, q_switch = agent.q_table[state_id]
+        phase, dom, empty, gap_b = TrafficIntersectionEnv.decode_state(state_id)
+        q_vals = agent.q_table[state_id]
+        best_a = int(np.argmax(q_vals))
         q_rows.append(
             {
-                "State ID": state_id,
-                "NS Queue": BUCKET_LABELS[ns_b],
-                "EW Queue": BUCKET_LABELS[ew_b],
-                "Phase": "NS Green" if phase == 0 else "EW Green",
-                "Q(Keep)": round(float(q_keep), 2),
-                "Q(Switch)": round(float(q_switch), 2),
-                "Best Action": "Switch" if q_switch > q_keep else "Keep",
+                "State": state_id,
+                "Current Phase": PHASE_NAMES[phase],
+                "Dominant Phase": PHASE_NAMES[dom],
+                "Empty?": "Yes" if empty else "No",
+                "Gap": GAP_LABELS[gap_b],
+                "Best Action": PHASE_NAMES[best_a],
+                "Best Q": round(float(q_vals[best_a]), 1),
                 "Visits": int(agent.visit_counts[state_id].sum()),
             }
         )
@@ -510,9 +520,9 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
 def main() -> None:
     st.title("Smart Traffic Signal Control Agent")
     st.markdown(
-        "From-scratch NumPy **Q-Learning**, **Decision Tree**, **Perceptron**, and **MLP "
-        "(Backpropagation)** powered by **real Dhaka 2026** (81 corridors + NASA GPM rainfall) "
-        "and **LibSignal** camera/detector intersection flows."
+        "From-scratch NumPy **4-phase Q-Learning** (protected straight + turning lanes, "
+        "Bangladesh left-hand traffic), **Decision Tree**, **Perceptron**, and **MLP "
+        "(Backpropagation)** powered by **real Dhaka 2026** and **LibSignal** flows."
     )
 
     if not (ARTIFACTS / "metrics.json").exists() or not (ARTIFACTS / "models.json").exists():
@@ -525,7 +535,7 @@ def main() -> None:
     tabs = st.tabs(
         [
             "Live Intersection Replay",
-            "Linear vs Nonlinear Lab",
+            "Linear vs Nonlinear",
             "Dhaka 2026 Benchmarks",
             "Q-Learning & Q-Table",
         ]
