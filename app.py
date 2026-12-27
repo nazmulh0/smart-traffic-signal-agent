@@ -221,7 +221,7 @@ def _render_live_tab(
 
     ctrl_col1, ctrl_col2 = st.columns([3, 1])
     step_idx = ctrl_col1.slider("Simulation Step (0 = midnight, 80 = 8 AM, 180 = 6 PM)", 0, 239, 80)
-    play = ctrl_col2.button("Play Rush Hour (6 AM–11 AM)", use_container_width=True)
+    play = ctrl_col2.button("Play Rush Hour (6 AM–11 AM)", width="stretch")
 
     slot_a, slot_b = st.columns(2)
     ph_a = slot_a.empty()
@@ -377,7 +377,7 @@ def _render_uci_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None
                     "Macro F1": f"{res['macro_f1']:.2%}",
                 }
             )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     if (PLOTS / "03_uci_training_and_benchmark.png").exists():
         st.image(str(PLOTS / "03_uci_training_and_benchmark.png"))
@@ -474,7 +474,7 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
                     "Switches": f"{s['switches_mean']:.1f}",
                 }
             )
-    st.dataframe(pd.DataFrame(table_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(table_rows), width="stretch", hide_index=True)
 
     st.markdown("### Behavioral Cloning Accuracy (Why Linear Perceptron Struggles)")
     im_acc = metrics["controller_imitation_accuracy"]
@@ -506,7 +506,7 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
                 "Visits": int(agent.visit_counts[state_id].sum()),
             }
         )
-    st.dataframe(pd.DataFrame(q_rows), use_container_width=True, hide_index=True, height=320)
+    st.dataframe(pd.DataFrame(q_rows), width="stretch", hide_index=True, height=320)
 
 
 def main() -> None:
