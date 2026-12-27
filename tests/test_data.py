@@ -45,15 +45,17 @@ def test_supervised_split_is_standardized_and_leakage_free() -> None:
 
 def test_libsignal_arrivals_preserve_exact_real_vehicle_counts() -> None:
     expected_totals = {
-        "hangzhou_07h": 1848,
-        "hangzhou_08h": 2231,
-        "hangzhou_10h": 2021,
-        "cologne1": 2011,
+        "hangzhou_07h": (1848, 274),
+        "hangzhou_08h": (2231, 333),
+        "hangzhou_10h": (2021, 302),
+        "cologne1": (2011, 1098),
     }
     for scenario in LIBSIGNAL_SCENARIOS:
         arr = load_libsignal_arrivals(scenario, bin_seconds=15, horizon_seconds=3600)
-        assert arr.shape == (240, 4)
-        assert int(arr.sum()) == expected_totals[scenario]
+        total, turning = expected_totals[scenario]
+        assert arr.shape == (240, 8)
+        assert int(arr.sum()) == total
+        assert int(arr[:, 1::2].sum()) == turning
         assert np.all(arr >= 0)
 
 

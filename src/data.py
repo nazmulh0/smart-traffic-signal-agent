@@ -53,7 +53,7 @@ CORRIDOR_FEATURE_COLUMNS = [
     "ov_retail_km2",
 ]
 
-# Exact CityFlow / SUMO entry-road -> [North, South, East, West] approach index mapping.
+# Exact CityFlow / SUMO entry-road -> [N, S, E, W] approach index mapping.
 ENTRY_ROAD_MAP: dict[str, dict[str, int]] = {
     "hangzhou_07h": {"road_1_2_3": 0, "road_1_0_1": 1, "road_2_1_2": 2, "road_0_1_0": 3},
     "hangzhou_08h": {"road_1_2_3": 0, "road_1_0_1": 1, "road_2_1_2": 2, "road_0_1_0": 3},
@@ -67,6 +67,25 @@ ENTRY_ROAD_MAP: dict[str, dict[str, int]] = {
         "130165204": 3,
     },
 }
+
+# Exact opposite exit edge for each Cologne 1 approach to separate straight vs turning flows.
+COLOGNE1_STRAIGHT_EXIT: dict[int, str] = {
+    0: "32038056#0",  # North -> South
+    1: "-28198821#4",  # South -> North
+    2: "32038051#0",  # East -> West
+    3: "32324544#0",  # West -> East
+}
+
+LANE_NAMES_8 = (
+    "N-Straight",
+    "N-Turn",
+    "S-Straight",
+    "S-Turn",
+    "E-Straight",
+    "E-Turn",
+    "W-Straight",
+    "W-Turn",
+)
 
 LIBSIGNAL_SCENARIOS = ("hangzhou_07h", "hangzhou_08h", "hangzhou_10h", "cologne1")
 
@@ -235,10 +254,19 @@ def prepare_supervised_dataset(
     )
 
 
+def _is_straight_movement(scenario: str, approach: int, route: list[str]) -> bool:
+    if len(route) < 2:
+        return True
+    if scenario == "cologne1":
+        return route[-1] == COLOGNE1_STRAIGHT_EXIT[approach]
+    # In CityFlow Hangzhou grids (road_x_y_d), the trailing direction digit matches when straight.
+    return route[0].split("_")[-1] == route[-1].split("_")[-1]
+
+
 def load_libsignal_arrivals(
     scenario: str, bin_seconds: int = 15, horizon_seconds: int = 3600
 ) -> np.ndarray:
-    """Convert real LibSignal vehicle arrival timestamps into shape (T, 4) [N, S, E, W] counts."""
+    """Convert real LibSignal vehicle trips into (T, 8) [N-S, N-T, S-S, S-T, E-S, E-T, W-S, W-T]."""
     if scenario not in ENTRY_ROAD_MAP:
         raise ValueError(f"Unknown LibSignal scenario '{scenario}'. Expected {LIBSIGNAL_SCENARIOS}")
     path = LIBSIGNAL_DIR / f"{scenario}.json.gz"
@@ -246,7 +274,7 @@ def load_libsignal_arrivals(
         raise FileNotFoundError(f"Missing LibSignal flow file at {path}")
 
     n_steps = horizon_seconds // bin_seconds
-    arrivals = np.zeros((n_steps, 4), dtype=np.int64)
+    arrivals = np.zeros((n_steps, 8), dtype=np.int64)
     road_map = ENTRY_ROAD_MAP[scenario]
 
     with gzip.open(path, "rt", encoding="utf-8") as fh:
@@ -255,8 +283,10 @@ def load_libsignal_arrivals(
     for rec in records:
         start_t = int(rec["startTime"])
         if 0 <= start_t < horizon_seconds:
-            entry_road = rec["route"][0]
-            lane_idx = road_map[entry_road]
+            route = rec["route"]
+            approach = road_map[route[0]]
+            is_straight = _is_straight_movement(scenario, approach, route)
+            lane_idx = approach * 2 + (0 if is_straight else 1)
             arrivals[start_t // bin_seconds, lane_idx] += 1
 
     return arrivals

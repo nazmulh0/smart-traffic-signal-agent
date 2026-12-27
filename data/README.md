@@ -36,13 +36,18 @@ Target-derived aggregates in `dhaka_analysis_table_v4.csv` (such as `peak_mci`, 
   - `hangzhou_10h.json.gz` — `2,021` real vehicles (10:00–11:00 AM, `hangzhou_1x1_bc-tyc_18041610_1h`)
   - `cologne1.json.gz` — `2,011` real vehicles (Cologne 1-intersection benchmark, SUMO/RESCO)
 
-### Approach Mapping (`[North, South, East, West]`)
-- **Hangzhou `1×1`** (4 orthogonal CityFlow grid entries):
-  - `road_1_2_3` → North, `road_1_0_1` → South, `road_2_1_2` → East, `road_0_1_0` → West
-- **Cologne 1** (4 major arms + 1 minor slip road):
-  - `28198821#3` → North (`438`), `-32038056#3` → South (`572`), `23429231#1` → East (`688`), `27115123#2` + `130165204` → West (`204 + 109 = 313`)
+### 8-Lane Approach & Turning Movement Mapping
+Each 1-hour real stream (`0–3599s`) is binned into **`240` ticks of `15` seconds** with shape **`(240, 8)`**:
+`[N-Straight, N-Turn, S-Straight, S-Turn, E-Straight, E-Turn, W-Straight, W-Turn]`.
 
-Each 1-hour real stream (`0–3599s`) is binned into **`240` ticks of `15` seconds**, giving exact observed `(240, 4)` vehicle arrival counts.
+- **Hangzhou `1×1`** (CityFlow `road_x_y_d`, straight when `entry_dir == exit_dir`):
+  - `road_1_2_3` → North, `road_1_0_1` → South, `road_2_1_2` → East, `road_0_1_0` → West
+  - Straight vs Turn counts: `07h` (`1,574 / 274`), `08h` (`1,898 / 333`), `10h` (`1,719 / 302`)
+- **Cologne 1** (4 major arms + minor slip road `130165204` merged into West):
+  - `28198821#3` → North (`straight: 32038056#0`), `-32038056#3` → South (`straight: -28198821#4`), `23429231#1` → East (`straight: 32038051#0`), `27115123#2` + `130165204` → West (`straight: 32324544#0`)
+  - Straight vs Turn counts: `913` straight / `1,098` turning (heavily turning European junction)
+
+The simulator uses **4 non-conflicting protected phases** (`NS-Straight`, `NS-Turn`, `EW-Straight`, `EW-Turn`) rendered in **Bangladesh left-hand traffic (LHT)** orientation (vehicles drive on the left, with separate straight and protected-turn lanes).
 
 ### Honest Scope Note
 - **Dhaka 2026** provides real congestion classes, urban land-use, and NASA rainfall — *not* per-lane vehicle trajectories.
