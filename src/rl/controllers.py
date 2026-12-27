@@ -1,4 +1,4 @@
-"""Baseline signal controllers and fair multi-episode policy evaluator."""
+"""Baseline 4-phase signal controllers and real-stream policy evaluator."""
 
 from __future__ import annotations
 
@@ -8,18 +8,18 @@ from typing import Protocol
 import numpy as np
 
 from src.models import MLP, DecisionTree, Perceptron
-from src.rl.env import ACTION_KEEP, ACTION_SWITCH, PHASE_NS_GREEN, StepInfo, TrafficIntersectionEnv
+from src.rl.env import StepInfo, TrafficIntersectionEnv
 
 
 class SignalController(Protocol):
-    """Common interface for all traffic signal control policies."""
+    """Common interface for all 4-phase traffic signal control policies."""
 
     def act(self, env: TrafficIntersectionEnv) -> int: ...
 
 
 @dataclass(frozen=True)
 class EvaluationSummary:
-    """Aggregated performance metrics across repeated evaluation episodes."""
+    """Aggregated performance metrics across evaluation episodes."""
 
     avg_wait_mean: float
     avg_wait_std: float
@@ -32,17 +32,19 @@ class EvaluationSummary:
 
 
 class FixedTimerController:
-    """Classic fixed-cycle traffic signal that switches after a constant green duration."""
+    """Realistic 4-phase fixed-cycle timer (straight 5 ticks, protected turn 2 ticks)."""
 
-    def __init__(self, cycle_steps: int = 6) -> None:
-        self.cycle_steps = cycle_steps
+    def __init__(self, straight_steps: int = 5, turn_steps: int = 2) -> None:
+        self.durations = (straight_steps, turn_steps, straight_steps, turn_steps)
 
     def act(self, env: TrafficIntersectionEnv) -> int:
-        return ACTION_SWITCH if env.hold_steps >= self.cycle_steps else ACTION_KEEP
+        if env.hold_steps >= self.durations[env.phase]:
+            return (env.phase + 1) % env.N_PHASES
+        return env.phase
 
 
 class SupervisedController:
-    """Wraps a trained Decision Tree, Perceptron, or MLP to pick Keep/Switch actions."""
+    """Wraps a trained 4-class Decision Tree, Perceptron, or MLP phase selector."""
 
     def __init__(
         self, model: DecisionTree | Perceptron | MLP, mean: np.ndarray, std: np.ndarray
@@ -52,30 +54,33 @@ class SupervisedController:
         self.std = std
 
     def act(self, env: TrafficIntersectionEnv) -> int:
+        if not env.can_switch():
+            return env.phase
         features = env.feature_vector()
         x_norm = ((features - self.mean) / self.std)[None, :]
         return int(self.model.predict(x_norm)[0])
 
 
-def pressure_heuristic_label(env: TrafficIntersectionEnv, margin: int = 3) -> int:
-    """Simple queue-pressure teacher label used ONLY for supervised behavioral cloning."""
-    if env.hold_steps < env.min_green:
-        return ACTION_KEEP
-    ns_load = int(env.queues[0] + env.queues[1])
-    ew_load = int(env.queues[2] + env.queues[3])
-    green_load = ns_load if env.phase == PHASE_NS_GREEN else ew_load
-    red_load = ew_load if env.phase == PHASE_NS_GREEN else ns_load
-    if red_load > green_load + margin or (green_load == 0 and red_load > 0):
-        return ACTION_SWITCH
-    return ACTION_KEEP
+def max_pressure_label(env: TrafficIntersectionEnv, margin: int = 3) -> int:
+    """Queue-pressure teacher selecting the highest-load protected phase."""
+    if not env.can_switch():
+        return env.phase
+    loads = env.phase_loads()
+    current_load = loads[env.phase]
+    best_phase = int(np.argmax(loads))
+    if best_phase != env.phase and (
+        loads[best_phase] > current_load + margin or (current_load == 0 and loads[best_phase] > 0)
+    ):
+        return best_phase
+    return env.phase
 
 
 def collect_imitation_dataset(
     envs: TrafficIntersectionEnv | list[TrafficIntersectionEnv],
-    episodes: int = 45,
+    episodes: int = 60,
     seed: int = 123,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Collect intersection states and queue-pressure labels for supervised cloning baselines."""
+    """Collect 14-feature states and 4-phase max-pressure labels for supervised baselines."""
     env_list = envs if isinstance(envs, list) else [envs]
     rng = np.random.default_rng(seed)
     xs: list[np.ndarray] = []
@@ -86,9 +91,11 @@ def collect_imitation_dataset(
         done = False
         while not done:
             xs.append(env.feature_vector())
-            teacher_action = pressure_heuristic_label(env, margin=4)
+            teacher_action = max_pressure_label(env, margin=3)
             ys.append(teacher_action)
-            step_action = int(rng.integers(0, 2)) if rng.random() < 0.35 else teacher_action
+            step_action = (
+                int(rng.integers(0, env.N_ACTIONS)) if rng.random() < 0.35 else teacher_action
+            )
             _, _, done, _ = env.step(step_action)
 
     X_raw = np.vstack(xs)

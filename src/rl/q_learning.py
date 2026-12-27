@@ -1,4 +1,4 @@
-"""From-scratch tabular Q-Learning agent for traffic signal phase control."""
+"""From-scratch tabular Q-Learning agent for 4-phase protected traffic signal control."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from src.rl.env import ACTION_KEEP, TrafficIntersectionEnv
+from src.rl.env import TrafficIntersectionEnv
 
 
 class QLearningAgent:
@@ -17,11 +17,11 @@ class QLearningAgent:
         n_states: int = TrafficIntersectionEnv.N_STATES,
         n_actions: int = TrafficIntersectionEnv.N_ACTIONS,
         alpha: float = 0.18,
-        alpha_end: float = 0.02,
+        alpha_end: float = 0.015,
         gamma: float = 0.90,
         epsilon_start: float = 1.0,
-        epsilon_end: float = 0.03,
-        epsilon_decay: float = 0.992,
+        epsilon_end: float = 0.02,
+        epsilon_decay: float = 0.996,
         seed: int = 42,
     ) -> None:
         self.n_states = n_states
@@ -42,10 +42,16 @@ class QLearningAgent:
         self.episode_avg_waits_: list[float] = []
         self.epsilon_history_: list[float] = []
 
-    def select_action(self, state: int, greedy: bool = False, can_switch: bool = True) -> int:
-        """Choose an action via epsilon-greedy exploration with min-green action masking."""
+    def select_action(
+        self,
+        state: int,
+        current_phase: int,
+        greedy: bool = False,
+        can_switch: bool = True,
+    ) -> int:
+        """Select a protected phase action with min-green action masking."""
         if not can_switch:
-            return ACTION_KEEP
+            return current_phase
         if not greedy and float(self.rng.random()) < self.epsilon:
             return int(self.rng.integers(0, self.n_actions))
         q_vals = self.q_table[state]
@@ -55,7 +61,12 @@ class QLearningAgent:
 
     def act(self, env: TrafficIntersectionEnv) -> int:
         """Greedy policy interface matching baseline controllers during evaluation."""
-        return self.select_action(env.encode_state(), greedy=True, can_switch=env.can_switch())
+        return self.select_action(
+            env.encode_state(),
+            current_phase=env.phase,
+            greedy=True,
+            can_switch=env.can_switch(),
+        )
 
     def update(self, state: int, action: int, reward: float, next_state: int, done: bool) -> None:
         """Apply the standard off-policy TD(0) Q-Learning update."""
@@ -66,10 +77,10 @@ class QLearningAgent:
     def train(
         self,
         envs: TrafficIntersectionEnv | list[TrafficIntersectionEnv],
-        episodes: int = 900,
+        episodes: int = 1800,
         seed: int = 42,
     ) -> QLearningAgent:
-        """Train across real intersection arrival streams with cyclic offset randomization."""
+        """Train across real 8-lane arrival streams with cyclic offset randomization."""
         env_list = envs if isinstance(envs, list) else [envs]
         self.rng = np.random.default_rng(seed)
         self.epsilon = self.epsilon_start
@@ -87,7 +98,9 @@ class QLearningAgent:
             done = False
             while not done:
                 allowed = env.can_switch()
-                action = self.select_action(state, greedy=False, can_switch=allowed)
+                action = self.select_action(
+                    state, current_phase=env.phase, greedy=False, can_switch=allowed
+                )
                 next_state, reward, done, _ = env.step(action)
                 if allowed:
                     self.update(state, action, reward, next_state, done)
@@ -128,7 +141,7 @@ class QLearningAgent:
             n_states=int(data["n_states"]),
             n_actions=int(data["n_actions"]),
             alpha=float(data.get("alpha_start", data["alpha"])),
-            alpha_end=float(data.get("alpha_end", 0.02)),
+            alpha_end=float(data.get("alpha_end", 0.015)),
             gamma=float(data["gamma"]),
             epsilon_start=float(data["epsilon_start"]),
             epsilon_end=float(data["epsilon_end"]),
