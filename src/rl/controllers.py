@@ -71,20 +71,23 @@ def pressure_heuristic_label(env: TrafficIntersectionEnv, margin: int = 3) -> in
 
 
 def collect_imitation_dataset(
-    env: TrafficIntersectionEnv, episodes: int = 40, seed: int = 123
+    envs: TrafficIntersectionEnv | list[TrafficIntersectionEnv],
+    episodes: int = 45,
+    seed: int = 123,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Collect intersection states and queue-pressure labels for supervised cloning baselines."""
+    env_list = envs if isinstance(envs, list) else [envs]
     rng = np.random.default_rng(seed)
     xs: list[np.ndarray] = []
     ys: list[int] = []
     for ep in range(episodes):
-        env.reset(seed=seed + ep)
+        env = env_list[ep % len(env_list)]
+        env.reset(seed=seed + ep, random_offset=True)
         done = False
         while not done:
             xs.append(env.feature_vector())
-            teacher_action = pressure_heuristic_label(env)
+            teacher_action = pressure_heuristic_label(env, margin=4)
             ys.append(teacher_action)
-            # Mix exploration so supervised models see congested recovery states too.
             step_action = int(rng.integers(0, 2)) if rng.random() < 0.35 else teacher_action
             _, _, done, _ = env.step(step_action)
 
@@ -98,10 +101,11 @@ def collect_imitation_dataset(
 def evaluate_controller(
     controller: SignalController,
     env: TrafficIntersectionEnv,
-    episodes: int = 20,
+    episodes: int = 1,
     base_seed: int = 500,
+    random_offset: bool = False,
 ) -> EvaluationSummary:
-    """Evaluate a controller across identical seeds and return summary statistics."""
+    """Evaluate a controller deterministically (exact replay) or with rotated offsets."""
     waits: list[float] = []
     rewards: list[float] = []
     throughputs: list[float] = []
@@ -110,7 +114,7 @@ def evaluate_controller(
     switches: list[float] = []
 
     for ep in range(episodes):
-        env.reset(seed=base_seed + ep)
+        env.reset(seed=base_seed + ep, random_offset=random_offset)
         ep_reward = 0.0
         done = False
         while not done:
@@ -139,8 +143,8 @@ def evaluate_controller(
 def rollout_trace(
     controller: SignalController, env: TrafficIntersectionEnv, seed: int = 999
 ) -> list[StepInfo]:
-    """Run one reproducible episode and return step-by-step telemetry for visualization."""
-    env.reset(seed=seed)
+    """Run one exact real-stream episode and return step-by-step telemetry."""
+    env.reset(seed=seed, random_offset=False)
     trace: list[StepInfo] = []
     done = False
     while not done:

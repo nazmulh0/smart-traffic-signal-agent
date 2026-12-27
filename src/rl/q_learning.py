@@ -64,9 +64,13 @@ class QLearningAgent:
         self.q_table[state, action] += self.alpha * (target - self.q_table[state, action])
 
     def train(
-        self, env: TrafficIntersectionEnv, episodes: int = 600, seed: int = 42
+        self,
+        envs: TrafficIntersectionEnv | list[TrafficIntersectionEnv],
+        episodes: int = 900,
+        seed: int = 42,
     ) -> QLearningAgent:
-        """Train across multiple simulated 24-hour intersection episodes with decaying alpha."""
+        """Train across real intersection arrival streams with cyclic offset randomization."""
+        env_list = envs if isinstance(envs, list) else [envs]
         self.rng = np.random.default_rng(seed)
         self.epsilon = self.epsilon_start
         self.alpha = self.alpha_start
@@ -77,7 +81,8 @@ class QLearningAgent:
         for ep in range(episodes):
             frac = ep / max(episodes - 1, 1)
             self.alpha = self.alpha_start + frac * (self.alpha_end - self.alpha_start)
-            state = env.reset(seed=seed + ep)
+            env = env_list[ep % len(env_list)]
+            state = env.reset(seed=seed + ep, random_offset=True)
             ep_reward = 0.0
             done = False
             while not done:

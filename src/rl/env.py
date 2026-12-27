@@ -1,4 +1,4 @@
-"""Four-way traffic intersection environment calibrated by UCI 492 hourly profiles."""
+"""Four-way traffic intersection environment replaying real LibSignal vehicle arrival streams."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ LANE_NAMES = ("North", "South", "East", "West")
 
 @dataclass(frozen=True)
 class StepInfo:
-    """Telemetry recorded at each discrete simulation step."""
+    """Telemetry recorded at each discrete 15-second simulation tick."""
 
-    hour: int
+    tick: int
     total_queue: int
     served: int
     arrived: int
@@ -29,7 +29,7 @@ class StepInfo:
 
 
 class TrafficIntersectionEnv:
-    """Single 4-way intersection with NS/EW green phases and yellow clearance loss."""
+    """Single 4-way intersection driven by real (T, 4) [N, S, E, W] vehicle arrival counts."""
 
     N_QUEUE_BUCKETS = 5
     N_PHASES = 2
@@ -38,23 +38,24 @@ class TrafficIntersectionEnv:
 
     def __init__(
         self,
-        hourly_profile: np.ndarray,
-        scenario: str = "weekday_rush",
-        episode_steps: int = 240,
-        max_queue: int = 25,
-        service_rate: int = 3,
+        arrival_matrix: np.ndarray,
+        scenario: str = "hangzhou_08h",
+        max_queue: int = 35,
+        service_rate: int = 6,
         clearance_loss: int = 2,
         min_green: int = 2,
         switch_penalty: float = 1.0,
         seed: int = 42,
     ) -> None:
-        if hourly_profile.shape != (24,):
-            raise ValueError(f"hourly_profile must have shape (24,), got {hourly_profile.shape}")
-        self.hourly_profile = np.asarray(hourly_profile, dtype=np.float64)
+        arr = np.asarray(arrival_matrix, dtype=np.int64)
+        if arr.ndim != 2 or arr.shape[1] != 4:
+            raise ValueError(f"arrival_matrix must have shape (T, 4), got {arr.shape}")
+        self.base_arrivals = arr
+        self.arrivals = arr
+        self.episode_steps = int(arr.shape[0])
         self.scenario = scenario
-        self.episode_steps = episode_steps
         self.max_queue = max_queue
-        self.service_rate = 2 if scenario == "rainy_rush" else service_rate
+        self.service_rate = service_rate
         self.clearance_loss = clearance_loss
         self.min_green = min_green
         self.switch_penalty = switch_penalty
@@ -77,11 +78,11 @@ class TrafficIntersectionEnv:
     def _bucket_queue(count: int) -> int:
         if count <= 0:
             return 0
-        if count <= 4:
+        if count <= 6:
             return 1
-        if count <= 10:
+        if count <= 14:
             return 2
-        if count <= 18:
+        if count <= 26:
             return 3
         return 4
 
@@ -125,45 +126,20 @@ class TrafficIntersectionEnv:
             dtype=np.float64,
         )
 
-    def current_hour(self) -> int:
-        return int((self.step_count * 24) // self.episode_steps) % 24
-
-    def _lane_arrival_rates(self, hour: int) -> np.ndarray:
-        base_demand = float(self.hourly_profile[hour])
-        # Scale empirical UCI curve into realistic single-intersection per-lane Poisson rates.
-        # Keep peak utilization below saturation (~0.75-0.85) so smart control can drain queues.
-        if self.scenario == "weekday_rush":
-            mean_rate = 0.20 + 0.90 * base_demand
-            # Directional asymmetry models morning inbound & evening outbound Dhaka-style waves.
-            if 6 <= hour <= 11:
-                weights = np.array([1.65, 1.45, 0.45, 0.45])
-            elif 16 <= hour <= 21:
-                weights = np.array([0.45, 0.45, 1.65, 1.45])
-            else:
-                weights = np.array([1.0, 1.0, 1.0, 1.0])
-        elif self.scenario == "rainy_rush":
-            mean_rate = 0.16 + 0.64 * base_demand
-            if 7 <= hour <= 12:
-                weights = np.array([1.50, 1.35, 0.55, 0.60])
-            elif 16 <= hour <= 21:
-                weights = np.array([0.55, 0.60, 1.50, 1.35])
-            else:
-                weights = np.array([1.0, 1.0, 1.0, 1.0])
-        elif self.scenario == "weekend":
-            mean_rate = 0.14 + 0.72 * base_demand
-            weights = np.array([1.15, 0.95, 1.05, 0.85])
-        else:
-            mean_rate = 0.18 + 0.82 * base_demand
-            weights = np.array([1.15, 1.05, 0.95, 0.85])
-
-        return np.clip(mean_rate * weights, 0.02, 2.2)
-
-    def reset(self, seed: int | None = None) -> int:
-        """Reset queues, phase, and counters for a new episode."""
+    def reset(self, seed: int | None = None, random_offset: bool = False) -> int:
+        """Reset intersection state; optionally rotate the real arrival stream during training."""
         if seed is not None:
             self.rng = np.random.default_rng(seed)
-        self.queues = self.rng.integers(0, 4, size=4, dtype=np.int64)
-        self.phase = int(self.rng.integers(0, 2))
+        if random_offset:
+            offset = int(self.rng.integers(0, self.episode_steps))
+            self.arrivals = np.roll(self.base_arrivals, shift=-offset, axis=0)
+            self.queues = self.rng.integers(0, 6, size=4, dtype=np.int64)
+            self.phase = int(self.rng.integers(0, 2))
+        else:
+            self.arrivals = self.base_arrivals
+            self.queues = np.zeros(4, dtype=np.int64)
+            self.phase = PHASE_NS_GREEN
+
         self.hold_steps = 0
         self.step_count = 0
         self.last_arrival_rate = 0.0
@@ -177,13 +153,13 @@ class TrafficIntersectionEnv:
         return self.encode_state()
 
     def step(self, action: int) -> tuple[int, float, bool, StepInfo]:
-        """Advance simulation by one tick: apply action -> discharge -> arrivals -> reward."""
+        """Advance one 15-second tick: apply action -> discharge -> real arrivals -> reward."""
         if action not in (ACTION_KEEP, ACTION_SWITCH):
             raise ValueError(f"Invalid action {action}. Expected 0 (Keep) or 1 (Switch).")
 
-        hour = self.current_hour()
-        rates = self._lane_arrival_rates(hour)
-        self.last_arrival_rate = float(rates.mean())
+        tick = self.step_count
+        arrivals = self.arrivals[tick]
+        self.last_arrival_rate = float(arrivals.mean())
 
         switched = False
         if action == ACTION_SWITCH and self.hold_steps >= self.min_green:
@@ -194,7 +170,7 @@ class TrafficIntersectionEnv:
         else:
             self.hold_steps += 1
 
-        # Switching consumes clearance time (yellow + all-red), lowering discharge capacity.
+        # Switching consumes yellow/all-red clearance time, lowering discharge capacity.
         eff_rate = (
             max(0, self.service_rate - self.clearance_loss) if switched else self.service_rate
         )
@@ -206,7 +182,6 @@ class TrafficIntersectionEnv:
             self.queues[lane] -= depart
             served += depart
 
-        arrivals = self.rng.poisson(rates).astype(np.int64)
         overflow = 0
         for lane in range(4):
             new_q = int(self.queues[lane] + arrivals[lane])
@@ -229,14 +204,13 @@ class TrafficIntersectionEnv:
         self.total_overflow += overflow
         self.peak_queue = max(self.peak_queue, total_q)
 
-        # Negative reward penalizes total delay, queue imbalance, overflow, and excessive switching.
         reward = -float(
             total_q + 0.35 * imbalance + 3.0 * overflow + (self.switch_penalty if switched else 0.0)
         )
         done = self.step_count >= self.episode_steps
 
         info = StepInfo(
-            hour=hour,
+            tick=tick,
             total_queue=total_q,
             served=served,
             arrived=int(arrivals.sum()),
@@ -254,6 +228,6 @@ class TrafficIntersectionEnv:
         return self.encode_state(), reward, done, info
 
     def avg_wait_steps(self) -> float:
-        """Mean waiting time (in steps/vehicle) estimated via Little's Law."""
+        """Mean waiting time in 15-second steps/vehicle via Little's Law."""
         denom = max(self.total_served + int(self.queues.sum()), 1)
         return float(self.total_waiting_vehicle_steps / denom)
