@@ -1,6 +1,6 @@
 # Dataset Documentation
 
-This project combines **two real-world, open, citable datasets** (`~1.08 MB` total compressed) so both parts of **Experiment 7** run on authentic traffic data instead of toy synthetic curves.
+This project combines **two real-world, open, citable datasets** (`~1.08 MB` total compressed) so both the supervised congestion models and the reinforcement learning intersection controller run on authentic traffic measurements rather than synthetic curves.
 
 ---
 

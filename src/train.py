@@ -1,4 +1,4 @@
-"""Reproducible Experiment 7 pipeline using Dhaka 2026 and LibSignal intersection datasets."""
+"""Reproducible training and evaluation pipeline using Dhaka 2026 and LibSignal datasets."""
 
 from __future__ import annotations
 

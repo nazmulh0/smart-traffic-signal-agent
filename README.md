@@ -1,24 +1,22 @@
 # Smart Traffic Signal Control Agent
 
-> **CSE 4111 — Artificial Intelligence Lab | Experiment 7: Machine Learning**  
-> **Department of Computer Science and Engineering, NITER (University of Dhaka)**  
-> **Author:** Nazmul Hossain (`CS 2203060`)  
-> **Live Interactive Web App:** [nazmulh0.github.io/smart-traffic-signal-agent](https://nazmulh0.github.io/smart-traffic-signal-agent/)
+> **Live Demo:** [nazmulh0.github.io/smart-traffic-signal-agent](https://nazmulh0.github.io/smart-traffic-signal-agent/)  
+> **Author:** Nazmul Hossain (`@nazmulh0`)
 
 An intelligent learning agent that optimizes a **4-way urban traffic intersection** using tabular **Q-Learning** (`State → Action → Reward → New State`), benchmarked against **from-scratch NumPy** implementations of **Decision Tree (CART)**, **Perceptron**, and **Multi-Layer Perceptron (Backpropagation)** — powered by two real-world datasets: **Dhaka City Traffic 2026** (`81` corridors + NASA GPM rainfall) and **`LibSignal`** (`Hangzhou 1×1` & `Cologne 1` camera/detector vehicle arrival streams).
 
 ---
 
-## Experiment 7 Syllabus Coverage
+## Core Architecture & Algorithms
 
-| Syllabus Requirement (PDF p. 7) | Implementation | Verification |
+| Component | Implementation | Verification |
 | :--- | :--- | :--- |
 | **Decision Tree** | `src/models/decision_tree.py` — CART with Gini impurity, feature importances & IF-THEN rules | `tests/test_models.py` |
 | **Perceptron** | `src/models/perceptron.py` — Rosenblatt linear classifier (binary + OvR multiclass, pocket trick) | `tests/test_models.py` |
-| **Linear vs Nonlinear classification** | `src/data.py` + `src/train.py` — Linear, XOR, Circles & real nonlinear Dhaka 2026 traffic | Plot `02` & App Tab 2 |
-| **Multi-Layer Perceptron (MLP) + Backpropagation** | `src/models/mlp.py` — Softmax cross-entropy, analytical chain-rule backprop, L2 & momentum | Finite-difference gradient check in `tests/test_models.py` |
-| **Q-Learning (`State → Action → Reward → New State`)** | `src/rl/env.py` + `src/rl/q_learning.py` — 50-state tabular Q-Learning with min-green masking & decaying `α` | Generalizes to unseen `hangzhou_10h` (`tests/test_rl.py`) |
-| **Interactive Agent Apps** | `docs/` (live GitHub Pages 60fps Canvas app) + `app.py` (4-tab Streamlit app) | `AppTest` + JS↔Python parity |
+| **Linear vs Nonlinear Analysis** | `src/data.py` + `src/train.py` — Linear, XOR, Circles & real nonlinear Dhaka 2026 traffic | Plot `02` & App Tab 2 |
+| **Multi-Layer Perceptron (MLP)** | `src/models/mlp.py` — Softmax cross-entropy, analytical backpropagation, L2 & momentum | Finite-difference gradient check in `tests/test_models.py` |
+| **Tabular Q-Learning Agent** | `src/rl/env.py` + `src/rl/q_learning.py` — 50-state agent with min-green masking & decaying `α` | Generalizes to unseen `hangzhou_10h` (`tests/test_rl.py`) |
+| **Interactive Dashboards** | `docs/` (live GitHub Pages 60fps Canvas app) + `app.py` (4-tab Streamlit app) | `AppTest` + JS↔Python parity |
 
 Zero external ML frameworks (`scikit-learn`, `PyTorch`, `TensorFlow`) are used — every learning algorithm is implemented directly in **NumPy**.
 

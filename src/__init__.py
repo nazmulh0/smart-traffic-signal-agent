@@ -1,1 +1,1 @@
-"""Smart Traffic Signal Control Agent (CSE 4111 AI Lab - Experiment 7)."""
+"""Smart Traffic Signal Control Agent: from-scratch NumPy supervised models and Q-Learning."""

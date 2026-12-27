@@ -1,7 +1,7 @@
 [project]
 name = "smart-traffic-signal-agent"
 version = "0.1.0"
-description = "Experiment 7 (CSE 4111 AI Lab): Q-Learning 4-way traffic signal agent benchmarked against Decision Tree, Perceptron, and MLP (Backpropagation)."
+description = "Q-Learning traffic signal controller on real LibSignal intersections and Dhaka 2026 congestion modeling with from-scratch NumPy Perceptron, CART Decision Tree, and MLP (Backpropagation)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

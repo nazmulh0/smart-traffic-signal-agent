@@ -1,4 +1,4 @@
-"""Interactive Streamlit dashboard: Dhaka 2026 + LibSignal Traffic Signal Agent (CSE 4111 Exp 7)."""
+"""Interactive Streamlit dashboard for the Dhaka 2026 + LibSignal Traffic Signal Agent."""
 
 from __future__ import annotations
 
@@ -510,9 +510,8 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
 def main() -> None:
     st.title("Smart Traffic Signal Control Agent")
     st.markdown(
-        "**CSE 4111 — Artificial Intelligence Lab (Experiment 7: Machine Learning)**  \n"
-        "From-scratch **Q-Learning**, **Decision Tree**, **Perceptron**, and **MLP "
-        "(Backpropagation)** powered by **real Dhaka 2026** (81 corridors + NASA rain) "
+        "From-scratch NumPy **Q-Learning**, **Decision Tree**, **Perceptron**, and **MLP "
+        "(Backpropagation)** powered by **real Dhaka 2026** (81 corridors + NASA GPM rainfall) "
         "and **LibSignal** camera/detector intersection flows."
     )
 
