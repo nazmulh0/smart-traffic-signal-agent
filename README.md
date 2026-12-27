@@ -3,7 +3,7 @@
 > **Live Demo:** [nazmulh0.github.io/smart-traffic-signal-agent](https://nazmulh0.github.io/smart-traffic-signal-agent/)  
 > **Author:** Nazmul Hossain (`@nazmulh0`)
 
-An intelligent learning agent that optimizes a **4-way urban traffic intersection** using tabular **Q-Learning** (`State → Action → Reward → New State`), benchmarked against **from-scratch NumPy** implementations of **Decision Tree (CART)**, **Perceptron**, and **Multi-Layer Perceptron (Backpropagation)** — powered by two real-world datasets: **Dhaka City Traffic 2026** (`81` corridors + NASA GPM rainfall) and **`LibSignal`** (`Hangzhou 1×1` & `Cologne 1` camera/detector vehicle arrival streams).
+An intelligent **4-phase, 8-lane traffic signal controller** using tabular **Q-Learning** with **Bangladesh left-hand traffic (LHT)** orientation and **protected straight/turning phases**, benchmarked against **from-scratch NumPy** implementations of **CART Decision Tree**, **Perceptron**, and **Multi-Layer Perceptron (Backpropagation)** — powered by two real-world datasets: **Dhaka City Traffic 2026** (`81` corridors + NASA GPM rainfall) and **`LibSignal`** (`Hangzhou 1×1` & `Cologne 1` real straight + turning vehicle streams).
 
 ---
 
@@ -15,8 +15,8 @@ An intelligent learning agent that optimizes a **4-way urban traffic intersectio
 | **Perceptron** | `src/models/perceptron.py` — Rosenblatt linear classifier (binary + OvR multiclass, pocket trick) | `tests/test_models.py` |
 | **Linear vs Nonlinear Analysis** | `src/data.py` + `src/train.py` — Linear, XOR, Circles & real nonlinear Dhaka 2026 traffic | Plot `02` & App Tab 2 |
 | **Multi-Layer Perceptron (MLP)** | `src/models/mlp.py` — Softmax cross-entropy, analytical backpropagation, L2 & momentum | Finite-difference gradient check in `tests/test_models.py` |
-| **Tabular Q-Learning Agent** | `src/rl/env.py` + `src/rl/q_learning.py` — 50-state agent with min-green masking & decaying `α` | Generalizes to unseen `hangzhou_10h` (`tests/test_rl.py`) |
-| **Interactive Dashboards** | `docs/` (live GitHub Pages 60fps Canvas app) + `app.py` (4-tab Streamlit app) | `AppTest` + JS↔Python parity |
+| **4-Phase Q-Learning Agent** | `src/rl/env.py` + `src/rl/q_learning.py` — 96 rank-gap states, 4 protected phases (`NS-Straight`, `NS-Turn`, `EW-Straight`, `EW-Turn`), min-green masking & decaying `α` | Generalizes to unseen `hangzhou_10h` (`tests/test_rl.py`) |
+| **Interactive LHT Dashboards** | `docs/` (live GitHub Pages 60fps Canvas with curved turning cars) + `app.py` (4-tab Streamlit app) | `AppTest` + JS↔Python parity |
 
 Zero external ML frameworks (`scikit-learn`, `PyTorch`, `TensorFlow`) are used — every learning algorithm is implemented directly in **NumPy**.
 
@@ -24,13 +24,17 @@ Zero external ML frameworks (`scikit-learn`, `PyTorch`, `TensorFlow`) are used �
 
 ## Real-World Datasets (`~1.08 MB` compressed)
 
-1. **Supervised ML & Dhaka Corridor Profiles — [Dhaka City Traffic 2026](https://doi.org/10.5281/zenodo.25203661)** (`CC BY 4.0`, Md Sabbir Islam, 2026):
+1. **Supervised Congestion Modeling — [Dhaka City Traffic 2026](https://doi.org/10.5281/zenodo.25203661)** (`CC BY 4.0`, Md Sabbir Islam, 2026):
    - `8,640` 10-min timestamps × `81` real Dhaka corridors (`Abdullahpur`, `Airport`, `Mirpur_12`, `Kuril_Bishwaroad`, `Uttara`, ..., `Postogola`), Apr 7 – Jun 6, 2026 → **`699,513`** valid observations.
    - Joined with Overture/OpenStreetMap land-use & road-network attributes + **`2,926`** real **NASA GPM IMERG** 30-min rainfall records (`22.4%` rainy observations).
    - **18 pure exogenous features** (target-derived columns excluded; Bangladesh weekend = **Friday & Saturday**).
-2. **Q-Learning 4-Way Intersection Flows — [`DaRL-LibSignal/LibSignal`](https://github.com/DaRL-LibSignal/LibSignal):**
-   - `hangzhou_07h` (`1,848` real vehicles), `hangzhou_08h` (`2,231` real peak vehicles), `hangzhou_10h` (`2,021` real vehicles — **held out, unseen during training**), and `cologne1` (`2,011` real vehicles).
-   - Exact arrival timestamps binned into **`240` ticks × `15` seconds** per real hour. Details in [`data/README.md`](data/README.md).
+2. **4-Phase Intersection RL — [`DaRL-LibSignal/LibSignal`](https://github.com/DaRL-LibSignal/LibSignal):**
+   - Exact straight vs turning routes split into `(240, 8)` ticks (`[N-S, N-T, S-S, S-T, E-S, E-T, W-S, W-T]` at `15s/tick`):
+     - `hangzhou_07h`: `1,848` veh (`274` turning)
+     - `hangzhou_08h`: `2,231` veh (`333` turning)
+     - `hangzhou_10h`: `2,021` veh (`302` turning — **held out, unseen during training**)
+     - `cologne1`: `2,011` veh (`1,098` turning)
+   - Details and exact road-edge mappings in [`data/README.md`](data/README.md).
 
 ![Real 2026 Dhaka workday congestion profiles](artifacts/plots/01_dhaka_2026_profiles.png)
 
@@ -52,7 +56,7 @@ All metrics are generated reproducibly by `python -m src.train` and saved in [`a
 
 ### 2. Real Dhaka 2026 Congestion Classification (15,000 Stratified Sample, 20% Test)
 
-Because Dhaka congestion depends nonlinearly on time, corridor location, land-use density, and rainfall, the linear **Perceptron** collapses while **CART Decision Tree** and **MLP (Backpropagation)** outperform it by **~19–21 percentage points**.
+Because Dhaka congestion depends nonlinearly on time, corridor location, land-use density, and rainfall, the linear **Perceptron** falls ~19–21 percentage points behind **CART Decision Tree** and **MLP (Backpropagation)**.
 
 | Task | Perceptron (Linear) | Decision Tree (CART) | MLP (Backpropagation) |
 | :--- | :---: | :---: | :---: |
@@ -61,18 +65,18 @@ Because Dhaka congestion depends nonlinearly on time, corridor location, land-us
 
 ![Dhaka 2026 training curves and benchmark](artifacts/plots/03_dhaka_training_and_benchmark.png)
 
-### 3. Real `LibSignal` 4-Way Intersection Control (Exact Observed Vehicle Arrivals)
+### 3. 4-Phase Protected-Turn Control on Real `LibSignal` Flows (8 Straight + Turning Lanes)
 
-Metric: **Average Wait Time** (`15s` steps / vehicle, lower is better). Supervised controllers imitate a queue-pressure teacher (`Perceptron: 69.3%`, `Decision Tree: 99.9%`, `MLP: 99.5%`). **Q-Learning** trains autonomously from rewards by rotating across `hangzhou_07h`, `hangzhou_08h`, and `cologne1` — and **`hangzhou_10h` is completely unseen**.
+Metric: **Average Wait Time** (`15s` steps / vehicle, lower is better). Fixed 4-phase baseline cycles `NS-Straight (5), NS-Turn (2), EW-Straight (5), EW-Turn (2)`. Supervised controllers imitate a max-pressure teacher (`Perceptron: 44.4%`, `Decision Tree: 92.3%`, `MLP: 99.1%`). **Q-Learning** trains autonomously from delayed rewards across `96` rank-gap states (`phase`, `dominant_phase`, `empty`, `gap_bucket`) with **`hangzhou_10h` completely unseen**.
 
-| Real Intersection Flow | Fixed Timer | Perceptron | Decision Tree | MLP (Backprop) | Q-Learning (RL) | Q vs Fixed |
+| Real Intersection Flow | Fixed 4-Phase | Perceptron | Decision Tree | MLP (Backprop) | Q-Learning (RL) | Q vs Fixed |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Hangzhou 07:00** (`1,848` veh) | 5.00 | 9.86 | **3.04** | **3.04** | 3.06 | **-38.8%** |
-| **Hangzhou 08:00** (`2,231` veh, Peak) | 5.71 | 9.28 | 4.91 | 5.26 | **4.55** | **-20.4% (#1)** |
-| **Hangzhou 10:00** (`2,021` veh, **Unseen**) | 4.22 | 10.78 | **2.92** | **2.92** | 3.05 | **-27.7%** |
-| **Cologne 1** (`2,011` veh) | 5.91 | 11.40 | 6.41 | 6.41 | **5.52** | **-6.7% (#1)** |
+| **Hangzhou 07:00** (`1,848` veh, `274` turn) | 6.60 | 23.14 | 4.82 | **4.42** | 4.51 | **-31.6%** |
+| **Hangzhou 08:00** (`2,231` veh, `333` turn) | 7.01 | 20.43 | 5.26 | **5.01** | 5.07 | **-27.7%** |
+| **Hangzhou 10:00** (`2,021` veh, **Unseen**) | 6.40 | 18.09 | 4.62 | 4.36 | **4.31** | **-32.7% (#1)** |
+| **Cologne 1** (`2,011` veh, `1,098` turn) | 11.87 | 59.40 | 8.53 | **7.95** | 9.01 | **-24.1%** |
 
-![Q-Learning policy and LibSignal benchmark](artifacts/plots/04_q_learning_and_libsignal_benchmark.png)
+![4-phase Q-Learning policy and LibSignal benchmark](artifacts/plots/04_q_learning_and_libsignal_benchmark.png)
 
 ---
 
@@ -82,22 +86,22 @@ Metric: **Average Wait Time** (`15s` steps / vehicle, lower is better). Supervis
 .
 ├── .github/workflows/ci.yml        # Automated Ruff lint/format + Pytest CI
 ├── Dockerfile                      # Containerized Streamlit deployment
-├── app.py                          # Interactive 4-tab Streamlit dashboard
-├── docs/                           # Live GitHub Pages 60fps Canvas web app
+├── app.py                          # 4-tab Streamlit dashboard (LHT 4-phase SVG)
+├── docs/                           # Live GitHub Pages 60fps Canvas app (LHT curved turns)
 ├── artifacts/
 │   ├── metrics.json                # Reproducible benchmark results
-│   ├── models.json                 # Exported NumPy weights, Q-table, corridors & arrivals
-│   └── plots/                      # High-DPI report-ready Matplotlib plots
+│   ├── models.json                 # Exported NumPy weights, Q-table, corridors & 8-lane flows
+│   └── plots/                      # High-DPI Matplotlib plots
 ├── data/
-│   ├── README.md                   # Exact citations, licenses & approach mapping
+│   ├── README.md                   # Citations, licenses & exact turning-lane mappings
 │   └── raw/
 │       ├── dhaka_2026/             # 81 Dhaka corridors + NASA GPM IMERG rainfall
 │       └── libsignal/              # Hangzhou 07/08/10h & Cologne 1 real flows
 ├── src/
-│   ├── data.py                     # Dhaka panel join, splits & LibSignal binning
+│   ├── data.py                     # Dhaka panel join, splits & 8-lane turning parser
 │   ├── train.py                    # End-to-end training, evaluation & plotting pipeline
 │   ├── models/                     # From-scratch Perceptron, CART Decision Tree & MLP
-│   └── rl/                         # LibSignal intersection env, Q-Learning & baselines
+│   └── rl/                         # 4-phase 8-lane env, 96-state Q-Learning & baselines
 └── tests/                          # Data, backprop gradient-check & RL generalization tests
 ```
 
