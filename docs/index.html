@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Smart Traffic Signal Control Agent — CSE 4111</title>
+  <title>Smart Traffic Signal Control Agent — Dhaka 2026 + LibSignal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,18 +16,18 @@
         <span class="signal-dot" aria-hidden="true"></span>
         <div>
           <h1>Smart Traffic Signal Control Agent</h1>
-          <p class="subtitle">CSE 4111 AI Lab, Experiment 7 — Nazmul Hossain (CS 2203060), NITER</p>
+          <p class="subtitle">CSE 4111 Experiment 7 — Dhaka 2026 + LibSignal | Nazmul Hossain (CS 2203060), NITER</p>
         </div>
       </div>
       <div class="topbar-links">
         <a class="btn-link" href="https://github.com/nazmulh0/smart-traffic-signal-agent" target="_blank" rel="noopener">GitHub Repo</a>
-        <a class="btn-link subtle" href="https://doi.org/10.24432/C5X60B" target="_blank" rel="noopener">UCI 492 Data</a>
+        <a class="btn-link subtle" href="https://doi.org/10.5281/zenodo.25203661" target="_blank" rel="noopener">Dhaka 2026 Data</a>
       </div>
     </div>
     <nav class="tabbar" role="tablist" aria-label="Dashboard sections">
-      <button class="tab active" role="tab" aria-selected="true" data-tab="sim">Live simulator</button>
+      <button class="tab active" role="tab" aria-selected="true" data-tab="sim">Live intersection replay</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="boundary">Linear vs nonlinear</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="uci">UCI 492 benchmarks</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="dhaka">Dhaka 2026 benchmarks</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="qtable">Q-Table and results</button>
     </nav>
   </header>
@@ -35,16 +35,16 @@
   <main class="container">
     <p id="load-error" class="error-banner" hidden></p>
 
-    <!-- TAB 1: LIVE INTERSECTION SIMULATOR -->
+    <!-- TAB 1: LIVE REAL LIBSIGNAL INTERSECTION REPLAY -->
     <section id="tab-sim" class="panel active" role="tabpanel">
       <div class="controls-bar">
         <label class="field">
-          <span>Scenario</span>
+          <span>Real intersection stream</span>
           <select id="sim-scenario">
-            <option value="weekday_rush">Weekday rush (asymmetric)</option>
-            <option value="weekday_normal">Weekday normal</option>
-            <option value="rainy_rush">Rainy rush (reduced capacity)</option>
-            <option value="weekend">Weekend</option>
+            <option value="hangzhou_07h">Hangzhou 07:00 (1,848 real veh)</option>
+            <option value="hangzhou_08h" selected>Hangzhou 08:00 (2,231 real veh, peak)</option>
+            <option value="hangzhou_10h">Hangzhou 10:00 (2,021 real veh, unseen)</option>
+            <option value="cologne1">Cologne 1 (2,011 real veh)</option>
           </select>
         </label>
         <label class="field">
@@ -68,10 +68,6 @@
           </select>
         </label>
         <label class="field narrow">
-          <span>Seed</span>
-          <input id="sim-seed" type="number" min="1" max="9999" value="1001">
-        </label>
-        <label class="field narrow">
           <span>Speed</span>
           <select id="sim-speed">
             <option value="1">1x</option>
@@ -89,12 +85,12 @@
         <div class="metric-item">
           <span class="metric-label">Agent A wait time</span>
           <span class="metric-value" id="m-wait-a">--</span>
-          <span class="metric-note" id="m-wait-delta">Running identical arrivals</span>
+          <span class="metric-note" id="m-wait-delta">Exact observed arrivals</span>
         </div>
         <div class="metric-item">
           <span class="metric-label">Agent B wait time</span>
           <span class="metric-value" id="m-wait-b">--</span>
-          <span class="metric-note">steps / vehicle</span>
+          <span class="metric-note">15s steps / vehicle</span>
         </div>
         <div class="metric-item">
           <span class="metric-label">Peak total queue</span>
@@ -104,7 +100,7 @@
         <div class="metric-item">
           <span class="metric-label">Vehicles served</span>
           <span class="metric-value" id="m-served">--</span>
-          <span class="metric-note" id="m-switches">Switches: --</span>
+          <span class="metric-note" id="m-switches">Overflow / switches: --</span>
         </div>
       </div>
 
@@ -129,11 +125,11 @@
 
       <div class="timeline-card">
         <div class="timeline-top">
-          <span class="timeline-title">24-hour episode timeline</span>
-          <span class="mono" id="sim-clock">08:00 (Step 80 / 240)</span>
+          <span class="timeline-title">Real 1-hour stream timeline (240 ticks × 15s)</span>
+          <span class="mono" id="sim-clock">Min 22:30 (Tick 91 / 240)</span>
         </div>
-        <input id="sim-scrubber" type="range" min="0" max="239" value="80" aria-label="Simulation step">
-        <canvas id="chart-queues" width="1100" height="210" aria-label="Total waiting queue chart over 24 hours"></canvas>
+        <input id="sim-scrubber" type="range" min="0" max="239" value="90" aria-label="Simulation tick">
+        <canvas id="chart-queues" width="1100" height="210" aria-label="Total waiting queue chart over 1 hour"></canvas>
         <div class="chart-legend">
           <span><i class="swatch" style="background:#0f766e"></i><span id="legend-a">Agent A</span></span>
           <span><i class="swatch" style="background:#dc2626"></i><span id="legend-b">Agent B</span></span>
@@ -206,25 +202,29 @@
 
       <div class="surface-box">
         <div class="box-head"><span>Python reference benchmark (from src/train.py)</span></div>
-        <img class="report-img" src="plots/02_linear_vs_nonlinear_boundaries.png" alt="Linear vs nonlinear decision boundaries generated by Python training pipeline">
+        <img class="report-img" src="plots/02_linear_vs_nonlinear_boundaries.png" alt="Linear vs nonlinear decision boundaries">
       </div>
     </section>
 
-    <!-- TAB 3: UCI 492 BENCHMARKS -->
-    <section id="tab-uci" class="panel" role="tabpanel">
+    <!-- TAB 3: DHAKA 2026 BENCHMARKS & LIVE CORRIDOR PREDICTOR -->
+    <section id="tab-dhaka" class="panel" role="tabpanel">
       <div class="section-intro">
-        <h2>UCI 492 Metro Interstate Traffic Volume</h2>
-        <p id="uci-caption">Real hourly observations cleaned of sensor glitches and duplicates, used for congestion classification and intersection demand calibration.</p>
+        <h2>Real 2026 Dhaka City traffic congestion (81 corridors)</h2>
+        <p id="dhaka-caption">699,513 real 10-minute Google traffic observations paired with Overture/OSM land-use features and NASA GPM IMERG satellite rainfall.</p>
       </div>
 
-      <div class="metrics-strip" id="uci-kpis"></div>
+      <div class="metrics-strip" id="dhaka-kpis"></div>
 
       <div class="surface-box">
-        <div class="box-head"><span>Live congestion predictor (exact exported NumPy weights, 3-class model)</span></div>
-        <div class="predictor-controls">
+        <div class="box-head"><span>Live Dhaka corridor congestion predictor (exact exported NumPy weights, 3-class MCI tiers)</span></div>
+        <div class="predictor-controls four-col">
           <label class="field">
-            <span>Hour (<span id="p-hour-val">08</span>:00)</span>
-            <input id="p-hour" type="range" min="0" max="23" value="8">
+            <span>Dhaka corridor (81 real roads)</span>
+            <select id="p-corridor"></select>
+          </label>
+          <label class="field">
+            <span>Hour (<span id="p-hour-val">18</span>:00)</span>
+            <input id="p-hour" type="range" min="0" max="23" value="18">
           </label>
           <label class="field">
             <span>Day of week</span>
@@ -233,22 +233,14 @@
               <option value="1" selected>Tuesday</option>
               <option value="2">Wednesday</option>
               <option value="3">Thursday</option>
-              <option value="4">Friday</option>
-              <option value="5">Saturday</option>
+              <option value="4">Friday (BD weekend)</option>
+              <option value="5">Saturday (BD weekend)</option>
               <option value="6">Sunday</option>
             </select>
           </label>
           <label class="field">
-            <span>Temperature (<span id="p-temp-val">18</span> °C)</span>
-            <input id="p-temp" type="range" min="-20" max="38" value="18">
-          </label>
-          <label class="field">
-            <span>Rain (<span id="p-rain-val">0.0</span> mm/h)</span>
-            <input id="p-rain" type="range" min="0" max="25" step="0.5" value="0">
-          </label>
-          <label class="field">
-            <span>Clouds (<span id="p-clouds-val">40</span>%)</span>
-            <input id="p-clouds" type="range" min="0" max="100" step="5" value="40">
+            <span>NASA rainfall (<span id="p-rain-val">0.0</span> mm/h)</span>
+            <input id="p-rain" type="range" min="0" max="20" step="0.5" value="0">
           </label>
         </div>
         <div class="pred-output-grid" id="pred-outputs"></div>
@@ -256,9 +248,9 @@
 
       <div class="two-col">
         <div class="surface-box">
-          <div class="box-head"><span>Held-out test metrics (12,000 stratified sample)</span></div>
+          <div class="box-head"><span>Held-out test metrics (15,000 stratified sample)</span></div>
           <div class="table-wrap">
-            <table id="uci-metrics-table"></table>
+            <table id="dhaka-metrics-table"></table>
           </div>
         </div>
         <div class="surface-box">
@@ -269,21 +261,21 @@
 
       <div class="two-col">
         <div class="surface-box">
-          <div class="box-head"><span>Empirical 24-hour demand profiles</span></div>
-          <img class="report-img" src="plots/01_hourly_demand_profiles.png" alt="Empirical 24-hour demand curves from UCI 492">
+          <div class="box-head"><span>Real 2026 Dhaka workday congestion curves</span></div>
+          <img class="report-img" src="plots/01_dhaka_2026_profiles.png" alt="Real 2026 Dhaka workday congestion curves">
         </div>
         <div class="surface-box">
           <div class="box-head"><span>Training curves and test accuracy</span></div>
-          <img class="report-img" src="plots/03_uci_training_and_benchmark.png" alt="UCI 492 training curves and accuracy comparison">
+          <img class="report-img" src="plots/03_dhaka_training_and_benchmark.png" alt="Dhaka 2026 training curves and accuracy comparison">
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: Q-TABLE & BENCHMARKS -->
+    <!-- TAB 4: Q-TABLE & REAL LIBSIGNAL BENCHMARKS -->
     <section id="tab-qtable" class="panel" role="tabpanel">
       <div class="section-intro">
-        <h2>Learned Q-Learning policy and 4-scenario evaluation</h2>
-        <p>Q-Learning learns autonomously from delayed rewards across 50 discrete states. Supervised controllers imitate a queue-pressure teacher; Perceptron drops to 55.5% because switching depends on a nonlinear phase-by-queue interaction.</p>
+        <h2>Learned Q-Learning policy and real LibSignal evaluation</h2>
+        <p>Trained autonomously by rotating across Hangzhou 07:00, Hangzhou 08:00, and Cologne 1, then evaluated on exact real camera/detector arrivals including completely unseen Hangzhou 10:00.</p>
       </div>
 
       <div class="two-col">
@@ -304,7 +296,7 @@
       </div>
 
       <div class="surface-box">
-        <div class="box-head"><span>30-seed benchmark across all traffic scenarios (avg wait time in steps/vehicle, lower is better)</span></div>
+        <div class="box-head"><span>Exact real-flow benchmark across Hangzhou and Cologne (avg wait in 15s steps/veh, lower is better)</span></div>
         <div class="table-wrap">
           <table id="rl-bench-table"></table>
         </div>
@@ -312,7 +304,7 @@
 
       <div class="surface-box">
         <div class="box-head"><span>Reward convergence and scenario plot</span></div>
-        <img class="report-img" src="plots/04_q_learning_and_intersection_benchmark.png" alt="Q-Learning reward convergence, policy heatmaps, and scenario wait time comparison">
+        <img class="report-img" src="plots/04_q_learning_and_libsignal_benchmark.png" alt="Q-Learning reward convergence, policy heatmaps, and real LibSignal benchmark">
       </div>
 
       <div class="surface-box">
@@ -328,7 +320,7 @@
   </main>
 
   <footer class="footer">
-    <p>Built from scratch with NumPy, calibrated on UCI 492 (CC BY 4.0). Client-side simulation executes the exact exported Python weights and Q-table with zero backend dependency.</p>
+    <p>From-scratch NumPy Perceptron, CART Decision Tree, MLP (Backpropagation), and tabular Q-Learning. Real data: Dhaka 2026 (Zenodo 10.5281/zenodo.25203661, CC BY 4.0) and LibSignal.</p>
   </footer>
 
   <script src="app.js"></script>

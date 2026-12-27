@@ -9,27 +9,27 @@ const AGENT_LABELS = {
 };
 
 const SCENARIO_LABELS = {
-  weekday_rush: "Weekday rush",
-  weekday_normal: "Weekday normal",
-  rainy_rush: "Rainy rush",
-  weekend: "Weekend",
+  hangzhou_07h: "Hangzhou 07:00 (1,848 veh)",
+  hangzhou_08h: "Hangzhou 08:00 (2,231 veh, peak)",
+  hangzhou_10h: "Hangzhou 10:00 (2,021 veh, unseen)",
+  cologne1: "Cologne 1 (2,011 veh)",
 };
 
-const BUCKET_LABELS = ["0", "1–4", "5–10", "11–18", "19+"];
+const BUCKET_LABELS = ["0", "1–6", "7–14", "15–26", "27+"];
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let APP_DATA = { metrics: null, models: null };
 let SIM_STATE = {
   traceA: [],
   traceB: [],
-  step: 80,
+  step: 90,
   playing: false,
   lastTick: 0,
   rafId: null,
   interp: 1,
 };
 
-/* ---------- Deterministic PRNG & Poisson ---------- */
+/* ---------- Deterministic PRNG ---------- */
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -39,17 +39,6 @@ function mulberry32(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function samplePoisson(lambda, rng) {
-  const L = Math.exp(-lambda);
-  let k = 0;
-  let p = 1.0;
-  do {
-    k += 1;
-    p *= rng();
-  } while (p > L);
-  return k - 1;
 }
 
 function randNormal(rng) {
@@ -119,11 +108,7 @@ function predictMLP(model, x) {
     for (let j = 0; j < b.length; j += 1) {
       let s = b[j];
       for (let i = 0; i < cur.length; i += 1) s += cur[i] * W[i][j];
-      if (l < nLayers - 1) {
-        out[j] = model.activation === "tanh" ? Math.tanh(s) : Math.max(0, s);
-      } else {
-        out[j] = s;
-      }
+      out[j] = l < nLayers - 1 ? (model.activation === "tanh" ? Math.tanh(s) : Math.max(0, s)) : s;
     }
     cur = out;
   }
@@ -139,37 +124,13 @@ function normalize(vec, mean, std) {
   return vec.map((v, i) => (v - mean[i]) / std[i]);
 }
 
-/* ---------- Traffic Intersection Simulator (Exact Parity with src/rl/env.py) ---------- */
+/* ---------- Real LibSignal Intersection Replay (Exact Parity with src/rl/env.py) ---------- */
 function bucketQueue(count) {
   if (count <= 0) return 0;
-  if (count <= 4) return 1;
-  if (count <= 10) return 2;
-  if (count <= 18) return 3;
+  if (count <= 6) return 1;
+  if (count <= 14) return 2;
+  if (count <= 26) return 3;
   return 4;
-}
-
-function laneArrivalRates(profile, scenario, hour) {
-  const base = profile[hour];
-  let meanRate;
-  let weights;
-  if (scenario === "weekday_rush") {
-    meanRate = 0.2 + 0.9 * base;
-    if (hour >= 6 && hour <= 11) weights = [1.65, 1.45, 0.45, 0.45];
-    else if (hour >= 16 && hour <= 21) weights = [0.45, 0.45, 1.65, 1.45];
-    else weights = [1.0, 1.0, 1.0, 1.0];
-  } else if (scenario === "rainy_rush") {
-    meanRate = 0.16 + 0.64 * base;
-    if (hour >= 7 && hour <= 12) weights = [1.5, 1.35, 0.55, 0.6];
-    else if (hour >= 16 && hour <= 21) weights = [0.55, 0.6, 1.5, 1.35];
-    else weights = [1.0, 1.0, 1.0, 1.0];
-  } else if (scenario === "weekend") {
-    meanRate = 0.14 + 0.72 * base;
-    weights = [1.15, 0.95, 1.05, 0.85];
-  } else {
-    meanRate = 0.18 + 0.82 * base;
-    weights = [1.15, 1.05, 0.95, 0.85];
-  }
-  return weights.map((w) => Math.min(2.2, Math.max(0.02, meanRate * w)));
 }
 
 function chooseAction(agentKey, envState) {
@@ -193,30 +154,23 @@ function chooseAction(agentKey, envState) {
   return predictPerceptron(clones.perceptron, x).cls;
 }
 
-function runEpisode(agentKey, scenario, seed) {
-  const rng = mulberry32(seed);
-  const profile = APP_DATA.models.profiles[scenario];
-  const serviceRate = scenario === "rainy_rush" ? 2 : 3;
-  const maxQueue = 25;
-  const episodeSteps = 240;
+function runRealEpisode(agentKey, scenario) {
+  const arrivals = APP_DATA.models.arrivals[scenario];
+  const serviceRate = 6;
+  const clearanceLoss = 2;
+  const maxQueue = 35;
 
-  const state = {
-    queues: [0, 1, 2, 3].map(() => Math.floor(rng() * 4)),
-    phase: Math.floor(rng() * 2),
-    hold: 0,
-    lastRate: 0,
-  };
-
+  const state = { queues: [0, 0, 0, 0], phase: 0, hold: 0, lastRate: 0 };
   let waitSum = 0;
   let totalServed = 0;
+  let totalOverflow = 0;
   let totalSwitches = 0;
-  let peakQ = state.queues.reduce((a, b) => a + b, 0);
+  let peakQ = 0;
   const trace = [];
 
-  for (let step = 0; step < episodeSteps; step += 1) {
-    const hour = Math.floor((step * 24) / episodeSteps) % 24;
-    const rates = laneArrivalRates(profile, scenario, hour);
-    state.lastRate = rates.reduce((a, b) => a + b, 0) / 4;
+  for (let tick = 0; tick < arrivals.length; tick += 1) {
+    const arr = arrivals[tick];
+    state.lastRate = (arr[0] + arr[1] + arr[2] + arr[3]) / 4;
 
     const action = chooseAction(agentKey, state);
     let switched = false;
@@ -229,7 +183,7 @@ function runEpisode(agentKey, scenario, seed) {
       state.hold += 1;
     }
 
-    const effRate = switched ? Math.max(0, serviceRate - 2) : serviceRate;
+    const effRate = switched ? Math.max(0, serviceRate - clearanceLoss) : serviceRate;
     const greenLanes = state.phase === 0 ? [0, 1] : [2, 3];
     let served = 0;
     for (const lane of greenLanes) {
@@ -240,7 +194,7 @@ function runEpisode(agentKey, scenario, seed) {
 
     let overflow = 0;
     for (let lane = 0; lane < 4; lane += 1) {
-      const next = state.queues[lane] + samplePoisson(rates[lane], rng);
+      const next = state.queues[lane] + arr[lane];
       if (next > maxQueue) {
         overflow += next - maxQueue;
         state.queues[lane] = maxQueue;
@@ -249,19 +203,20 @@ function runEpisode(agentKey, scenario, seed) {
       }
     }
 
-    const totalQ = state.queues.reduce((a, b) => a + b, 0);
+    const totalQ = state.queues[0] + state.queues[1] + state.queues[2] + state.queues[3];
     waitSum += totalQ;
     totalServed += served;
+    totalOverflow += overflow;
     peakQ = Math.max(peakQ, totalQ);
 
     trace.push({
-      step,
-      hour,
+      tick,
       queues: state.queues.slice(),
       phase: state.phase,
       switched,
       served,
       overflow,
+      totalOverflow,
       totalQ,
       avgWait: waitSum / Math.max(totalServed + totalQ, 1),
       peakQ,
@@ -279,32 +234,21 @@ function drawIntersection(canvas, cur, prev, t) {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Surrounding city blocks
   ctx.fillStyle = "#e8edf2";
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = "#dce3eb";
-  const blocks = [
-    [16, 16, 126, 126],
-    [278, 16, 126, 126],
-    [16, 278, 126, 126],
-    [278, 278, 126, 126],
-  ];
-  for (const [bx, by, bw, bh] of blocks) {
+  for (const [bx, by, bw, bh] of [[16, 16, 126, 126], [278, 16, 126, 126], [16, 278, 126, 126], [278, 278, 126, 126]]) {
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, 12);
     ctx.fill();
   }
 
-  // Asphalt roads
   ctx.fillStyle = "#25303b";
   ctx.fillRect(156, 0, 108, h);
   ctx.fillRect(0, 156, w, 108);
-
-  // Intersection box
   ctx.fillStyle = "#1c252e";
   ctx.fillRect(156, 156, 108, 108);
 
-  // Zebra crosswalks
   ctx.fillStyle = "rgba(248,250,252,0.72)";
   for (let i = 0; i < 6; i += 1) {
     ctx.fillRect(164 + i * 16, 144, 9, 10);
@@ -313,23 +257,17 @@ function drawIntersection(canvas, cur, prev, t) {
     ctx.fillRect(266, 164 + i * 16, 10, 9);
   }
 
-  // Dashed lane dividers
   ctx.strokeStyle = "rgba(248,250,252,0.55)";
   ctx.lineWidth = 2;
   ctx.setLineDash([10, 9]);
   ctx.beginPath();
-  ctx.moveTo(210, 0);
-  ctx.lineTo(210, 138);
-  ctx.moveTo(210, 282);
-  ctx.lineTo(210, h);
-  ctx.moveTo(0, 210);
-  ctx.lineTo(138, 210);
-  ctx.moveTo(282, 210);
-  ctx.lineTo(w, 210);
+  ctx.moveTo(210, 0); ctx.lineTo(210, 138);
+  ctx.moveTo(210, 282); ctx.lineTo(210, h);
+  ctx.moveTo(0, 210); ctx.lineTo(138, 210);
+  ctx.moveTo(282, 210); ctx.lineTo(w, 210);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Signal lamps
   const nsGreen = cur.phase === 0;
   const nsColor = cur.switched && t < 0.45 ? "#f59e0b" : nsGreen ? "#16a34a" : "#dc2626";
   const ewColor = cur.switched && t < 0.45 ? "#f59e0b" : nsGreen ? "#dc2626" : "#16a34a";
@@ -348,13 +286,10 @@ function drawIntersection(canvas, cur, prev, t) {
   drawLamp(150, 210, ewColor);
   drawLamp(270, 210, ewColor);
 
-  // Smoothly interpolate vehicle counts
   const lerpQ = (idx) => {
     const a = prev ? prev.queues[idx] : cur.queues[idx];
     return a + (cur.queues[idx] - a) * t;
   };
-
-  // Draw vehicles capped at 9 icons/lane (exact number shown in labels)
   const drawCar = (x, y, cw, ch, color) => {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -362,29 +297,23 @@ function drawIntersection(canvas, cur, prev, t) {
     ctx.fill();
   };
 
-  const nVis = Math.min(9, Math.round(lerpQ(0)));
-  const sVis = Math.min(9, Math.round(lerpQ(1)));
-  const eVis = Math.min(9, Math.round(lerpQ(2)));
-  const wVis = Math.min(9, Math.round(lerpQ(3)));
+  // Scale icons cleanly for queues up to 35 (each icon ≈ up to 3.5 cars, max 9 shown)
+  const capIcons = (q) => Math.min(9, Math.ceil(q / 3));
+  for (let i = 0; i < capIcons(lerpQ(0)); i += 1) drawCar(176, 126 - i * 14, 16, 10, "#38bdf8");
+  for (let i = 0; i < capIcons(lerpQ(1)); i += 1) drawCar(228, 284 + i * 14, 16, 10, "#38bdf8");
+  for (let i = 0; i < capIcons(lerpQ(3)); i += 1) drawCar(126 - i * 14, 228, 10, 16, "#fbbf24");
+  for (let i = 0; i < capIcons(lerpQ(2)); i += 1) drawCar(284 + i * 14, 176, 10, 16, "#fbbf24");
 
-  for (let i = 0; i < nVis; i += 1) drawCar(176, 126 - i * 14, 16, 10, "#38bdf8");
-  for (let i = 0; i < sVis; i += 1) drawCar(228, 284 + i * 14, 16, 10, "#38bdf8");
-  for (let i = 0; i < wVis; i += 1) drawCar(126 - i * 14, 228, 10, 16, "#fbbf24");
-  for (let i = 0; i < eVis; i += 1) drawCar(284 + i * 14, 176, 10, 16, "#fbbf24");
-
-  // Subtle moving pass-through vehicle when green
   if (cur.served > 0 && !cur.switched) {
-    const prog = t;
     if (nsGreen) {
-      drawCar(176, 136 + prog * 165, 16, 10, "#7dd3fc");
-      drawCar(228, 280 - prog * 165, 16, 10, "#7dd3fc");
+      drawCar(176, 136 + t * 165, 16, 10, "#7dd3fc");
+      drawCar(228, 280 - t * 165, 16, 10, "#7dd3fc");
     } else {
-      drawCar(136 + prog * 165, 228, 10, 16, "#fde68a");
-      drawCar(280 - prog * 165, 176, 10, 16, "#fde68a");
+      drawCar(136 + t * 165, 228, 10, 16, "#fde68a");
+      drawCar(280 - t * 165, 176, 10, 16, "#fde68a");
     }
   }
 
-  // Center readout
   ctx.fillStyle = "#f8fafc";
   ctx.font = '600 12px "IBM Plex Mono", monospace';
   ctx.textAlign = "center";
@@ -393,11 +322,10 @@ function drawIntersection(canvas, cur, prev, t) {
   ctx.fillStyle = "#cbd5e1";
   ctx.fillText(`Q: ${cur.totalQ}`, 210, 224);
 
-  // Corner numeric badges
   const drawBadge = (x, y, text) => {
     ctx.fillStyle = "#14212d";
     ctx.beginPath();
-    ctx.roundRect(x - 30, y - 13, 60, 24, 6);
+    ctx.roundRect(x - 31, y - 13, 62, 24, 6);
     ctx.fill();
     ctx.fillStyle = "#ffffff";
     ctx.font = '600 12px "IBM Plex Mono", monospace';
@@ -426,7 +354,6 @@ function drawQueueChart() {
   const xPos = (i) => pad.l + (i / (a.length - 1)) * (w - pad.l - pad.r);
   const yPos = (v) => pad.t + (1 - v / maxQ) * (h - pad.t - pad.b);
 
-  // Grid lines
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 1;
   ctx.font = '500 11px "IBM Plex Mono", monospace';
@@ -441,10 +368,10 @@ function drawQueueChart() {
     ctx.textAlign = "right";
     ctx.fillText(Math.round(val), pad.l - 6, y + 4);
   }
-  for (let hr = 0; hr <= 24; hr += 4) {
-    const idx = Math.min(a.length - 1, hr * 10);
+  for (let min = 0; min <= 60; min += 10) {
+    const idx = Math.min(a.length - 1, min * 4);
     ctx.textAlign = "center";
-    ctx.fillText(`${String(hr).padStart(2, "0")}:00`, xPos(idx), h - 6);
+    ctx.fillText(`${String(min).padStart(2, "0")}:00`, xPos(idx), h - 6);
   }
 
   const drawSeries = (trace, color) => {
@@ -460,7 +387,6 @@ function drawQueueChart() {
   drawSeries(b, "#dc2626");
   drawSeries(a, "#0f766e");
 
-  // Playhead cursor
   const cx = xPos(SIM_STATE.step);
   ctx.strokeStyle = "#14212d";
   ctx.lineWidth = 1.5;
@@ -491,9 +417,9 @@ function renderSimFrame() {
   badgeB.className = `phase-pill ${curB.phase === 0 ? "" : "ew"}`;
 
   document.getElementById("stats-a").textContent =
-    `Wait: ${curA.avgWait.toFixed(2)} | Peak: ${curA.peakQ} | Served: ${curA.totalServed} | Overflow: ${curA.overflow}`;
+    `Wait: ${curA.avgWait.toFixed(2)} | Peak: ${curA.peakQ} | Served: ${curA.totalServed} | Overflow: ${curA.totalOverflow}`;
   document.getElementById("stats-b").textContent =
-    `Wait: ${curB.avgWait.toFixed(2)} | Peak: ${curB.peakQ} | Served: ${curB.totalServed} | Overflow: ${curB.overflow}`;
+    `Wait: ${curB.avgWait.toFixed(2)} | Peak: ${curB.peakQ} | Served: ${curB.totalServed} | Overflow: ${curB.totalOverflow}`;
 
   const endA = SIM_STATE.traceA[SIM_STATE.traceA.length - 1];
   const endB = SIM_STATE.traceB[SIM_STATE.traceB.length - 1];
@@ -508,10 +434,13 @@ function renderSimFrame() {
   document.getElementById("m-peak").textContent = `${endA.peakQ} vs ${endB.peakQ}`;
   document.getElementById("m-served").textContent = `${endA.totalServed} vs ${endB.totalServed}`;
   document.getElementById("m-switches").textContent =
-    `Switches: ${endA.totalSwitches} vs ${endB.totalSwitches}`;
+    `Overflow: ${endA.totalOverflow}/${endB.totalOverflow} | Switches: ${endA.totalSwitches}/${endB.totalSwitches}`;
 
+  const totalSec = curA.tick * 15;
+  const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+  const secs = String(totalSec % 60).padStart(2, "0");
   document.getElementById("sim-clock").textContent =
-    `${String(curA.hour).padStart(2, "0")}:00 (Step ${i + 1} / ${SIM_STATE.traceA.length})`;
+    `Min ${mins}:${secs} (Tick ${i + 1} / ${SIM_STATE.traceA.length})`;
   document.getElementById("sim-scrubber").value = String(i);
   drawQueueChart();
 }
@@ -520,10 +449,9 @@ function rebuildSimulation() {
   const scenario = document.getElementById("sim-scenario").value;
   const agentA = document.getElementById("sim-agent-a").value;
   const agentB = document.getElementById("sim-agent-b").value;
-  const seed = Math.max(1, parseInt(document.getElementById("sim-seed").value, 10) || 1001);
 
-  SIM_STATE.traceA = runEpisode(agentA, scenario, seed);
-  SIM_STATE.traceB = runEpisode(agentB, scenario, seed);
+  SIM_STATE.traceA = runRealEpisode(agentA, scenario);
+  SIM_STATE.traceB = runRealEpisode(agentB, scenario);
   SIM_STATE.interp = 1;
   document.getElementById("label-a").textContent = AGENT_LABELS[agentA];
   document.getElementById("label-b").textContent = AGENT_LABELS[agentB];
@@ -535,7 +463,7 @@ function rebuildSimulation() {
 function simLoop(ts) {
   if (!SIM_STATE.playing) return;
   const speed = Number(document.getElementById("sim-speed").value) || 2;
-  const stepMs = 480 / speed;
+  const stepMs = 460 / speed;
   if (!SIM_STATE.lastTick) SIM_STATE.lastTick = ts;
   const elapsed = ts - SIM_STATE.lastTick;
 
@@ -581,7 +509,6 @@ function generate2D(kind, noise, seed = 42) {
       pts.push({ x: r * Math.cos(a), y: r * Math.sin(a), label: inner ? 0 : 1 });
     }
   }
-  // Shuffle deterministically
   for (let i = pts.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
     [pts[i], pts[j]] = [pts[j], pts[i]];
@@ -591,9 +518,7 @@ function generate2D(kind, noise, seed = 42) {
 }
 
 function trainJSPerceptron(train, epochs = 40) {
-  let w0 = 0;
-  let w1 = 0;
-  let b = 0;
+  let w0 = 0, w1 = 0, b = 0;
   let best = { w0: 0, w1: 0, b: 0, err: Infinity };
   const errHist = [];
   for (let ep = 0; ep < epochs; ep += 1) {
@@ -635,14 +560,12 @@ function fitJSTree(rows, depth = 0, maxDepth = 5) {
     const vals = rows.map((r) => r[key]).sort((a, b) => a - b);
     for (let i = 0; i < vals.length - 1; i += 3) {
       const thr = 0.5 * (vals[i] + vals[i + 1]);
-      const lc = [0, 0];
-      const rc = [0, 0];
+      const lc = [0, 0], rc = [0, 0];
       for (const r of rows) {
         if (r[key] <= thr) lc[r.label] += 1;
         else rc[r.label] += 1;
       }
-      const nL = lc[0] + lc[1];
-      const nR = rc[0] + rc[1];
+      const nL = lc[0] + lc[1], nR = rc[0] + rc[1];
       if (!nL || !nR) continue;
       const gain = parentG - (nL / rows.length) * gini(lc) - (nR / rows.length) * gini(rc);
       if (gain > best.gain) best = { gain, key, thr };
@@ -660,9 +583,7 @@ function fitJSTree(rows, depth = 0, maxDepth = 5) {
 
 function predictJSTree(node, x, y) {
   let cur = node;
-  while (!cur.leaf) {
-    cur = (cur.key === "x" ? x : y) <= cur.thr ? cur.left : cur.right;
-  }
+  while (!cur.leaf) cur = (cur.key === "x" ? x : y) <= cur.thr ? cur.left : cur.right;
   return cur.pred;
 }
 
@@ -678,14 +599,12 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
   const lr = 0.25;
   const lossHist = [];
   const n = train.length;
-
   for (let ep = 0; ep < epochs; ep += 1) {
     const gW1 = Array.from({ length: 2 }, () => new Array(hidden).fill(0));
     const gb1 = new Array(hidden).fill(0);
     const gW2 = new Array(hidden).fill(0);
     let gb2 = 0;
     let loss = 0;
-
     for (const p of train) {
       const h = new Array(hidden);
       let z2 = b2;
@@ -696,7 +615,6 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
       const prob = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z2))));
       const clip = Math.max(1e-7, Math.min(1 - 1e-7, prob));
       loss += -(p.label * Math.log(clip) + (1 - p.label) * Math.log(1 - clip));
-
       const dz2 = (prob - p.label) / n;
       gb2 += dz2;
       for (let j = 0; j < hidden; j += 1) {
@@ -716,7 +634,6 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
     b2 -= lr * gb2;
     lossHist.push(loss / n);
   }
-
   return {
     predict: (x, y) => {
       let z2 = b2;
@@ -731,14 +648,8 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
 
 function drawBoundaryCanvas(canvas, testPts, predictFn) {
   const ctx = canvas.getContext("2d");
-  const w = canvas.width;
-  const h = canvas.height;
-  const minX = -2.4;
-  const maxX = 2.4;
-  const minY = -2.4;
-  const maxY = 2.4;
-  const step = 4;
-
+  const w = canvas.width, h = canvas.height;
+  const minX = -2.4, maxX = 2.4, minY = -2.4, maxY = 2.4, step = 4;
   for (let py = 0; py < h; py += step) {
     const y = maxY - (py / h) * (maxY - minY);
     for (let px = 0; px < w; px += step) {
@@ -762,13 +673,11 @@ function drawBoundaryCanvas(canvas, testPts, predictFn) {
 
 function drawSimpleLine(canvas, values, color, label) {
   const ctx = canvas.getContext("2d");
-  const w = canvas.width;
-  const h = canvas.height;
+  const w = canvas.width, h = canvas.height;
   const pad = { l: 42, r: 12, t: 12, b: 24 };
   ctx.clearRect(0, 0, w, h);
   if (!values.length) return;
-  const maxV = Math.max(...values, 0.1);
-  const minV = Math.min(...values, 0);
+  const maxV = Math.max(...values, 0.1), minV = Math.min(...values, 0);
   const xPos = (i) => pad.l + (i / Math.max(values.length - 1, 1)) * (w - pad.l - pad.r);
   const yPos = (v) => pad.t + (1 - (v - minV) / Math.max(maxV - minV, 1e-6)) * (h - pad.t - pad.b);
 
@@ -778,23 +687,15 @@ function drawSimpleLine(canvas, values, color, label) {
   for (let k = 0; k <= 3; k += 1) {
     const v = minV + ((maxV - minV) * k) / 3;
     const y = yPos(v);
-    ctx.beginPath();
-    ctx.moveTo(pad.l, y);
-    ctx.lineTo(w - pad.r, y);
-    ctx.stroke();
-    ctx.textAlign = "right";
-    ctx.fillText(v < 5 ? v.toFixed(2) : Math.round(v), pad.l - 5, y + 3);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(v < 5 ? v.toFixed(2) : Math.round(v), pad.l - 5, y + 3);
   }
   ctx.textAlign = "center";
   ctx.fillText(`${label} (epochs: ${values.length})`, (w + pad.l) / 2, h - 6);
-
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
-  values.forEach((v, i) => {
-    if (i === 0) ctx.moveTo(xPos(i), yPos(v));
-    else ctx.lineTo(xPos(i), yPos(v));
-  });
+  values.forEach((v, i) => (i === 0 ? ctx.moveTo(xPos(i), yPos(v)) : ctx.lineTo(xPos(i), yPos(v))));
   ctx.stroke();
 }
 
@@ -809,7 +710,6 @@ function runBoundaryLab() {
   const perc = trainJSPerceptron(train);
   const tree = fitJSTree(train);
   const mlp = trainJSMLP(train, hidden);
-
   const score = (fn) => (test.filter((p) => fn(p.x, p.y) === p.label).length / test.length) * 100;
 
   drawBoundaryCanvas(document.getElementById("canvas-b-perc"), test, perc.predict);
@@ -824,20 +724,26 @@ function runBoundaryLab() {
   drawSimpleLine(document.getElementById("chart-perc-err"), perc.errHist, "#d97706", "Errors / epoch");
 }
 
-/* ---------- Tab 3: UCI 492 Benchmarks & Live Predictor ---------- */
-function renderUCITab() {
+/* ---------- Tab 3: Dhaka 2026 Benchmarks & Live Corridor Predictor ---------- */
+function renderDhakaTab() {
   const ds = APP_DATA.metrics.dataset;
-  document.getElementById("uci-caption").textContent =
-    `${ds.source} — ${ds.date_start} to ${ds.date_end} (CC BY 4.0).`;
-  document.getElementById("uci-kpis").innerHTML = `
-    <div class="metric-item"><span class="metric-label">Raw rows</span><span class="metric-value">${ds.raw_rows.toLocaleString()}</span><span class="metric-note">Hourly logs</span></div>
-    <div class="metric-item"><span class="metric-label">Cleaned unique hours</span><span class="metric-value">${ds.cleaned_rows.toLocaleString()}</span><span class="metric-note">Glitches removed</span></div>
-    <div class="metric-item"><span class="metric-label">Median volume</span><span class="metric-value">${ds.volume_stats.median.toLocaleString()}</span><span class="metric-note">veh / hour</span></div>
-    <div class="metric-item"><span class="metric-label">Peak volume</span><span class="metric-value">${ds.volume_stats.max.toLocaleString()}</span><span class="metric-note">veh / hour</span></div>
+  document.getElementById("dhaka-caption").textContent =
+    `${ds.source} — ${ds.date_start} to ${ds.date_end} (CC BY 4.0). 81 real Dhaka roads + Overture/OSM land-use + NASA GPM IMERG rainfall.`;
+  document.getElementById("dhaka-kpis").innerHTML = `
+    <div class="metric-item"><span class="metric-label">Dhaka corridors</span><span class="metric-value">${ds.raw_corridors}</span><span class="metric-note">Real major roads</span></div>
+    <div class="metric-item"><span class="metric-label">Valid 10-min obs</span><span class="metric-value">${ds.total_valid_obs.toLocaleString()}</span><span class="metric-note">Apr–Jun 2026</span></div>
+    <div class="metric-item"><span class="metric-label">Exogenous features</span><span class="metric-value">${ds.n_features}</span><span class="metric-note">Zero leakage</span></div>
+    <div class="metric-item"><span class="metric-label">Rainy share</span><span class="metric-value">${(ds.rainy_share * 100).toFixed(1)}%</span><span class="metric-note">NASA GPM IMERG</span></div>
   `;
 
+  const corrSelect = document.getElementById("p-corridor");
+  const names = Object.keys(APP_DATA.models.corridors).sort();
+  corrSelect.innerHTML = names
+    .map((n) => `<option value="${n}" ${n === "Mirpur_12" ? "selected" : ""}>${n.replaceAll("_", " ")}</option>`)
+    .join("");
+
   let html = "<thead><tr><th>Task</th><th>Model</th><th>Accuracy</th><th>Macro F1</th></tr></thead><tbody>";
-  for (const [label, key] of [["Binary (2-class)", "uci_binary"], ["Congestion (3-class)", "uci_multiclass"]]) {
+  for (const [label, key] of [["Binary (Free-Flow vs Congested)", "dhaka_binary"], ["3-Class (MCI Low/Med/High)", "dhaka_multiclass"]]) {
     for (const [mKey, mName] of [["perceptron", "Perceptron"], ["decision_tree", "Decision tree"], ["mlp", "MLP (backprop)"]]) {
       const r = APP_DATA.metrics[key][mKey];
       html += `<tr class="${mKey === "mlp" ? "highlight" : ""}">
@@ -847,37 +753,32 @@ function renderUCITab() {
       </tr>`;
     }
   }
-  document.getElementById("uci-metrics-table").innerHTML = `${html}</tbody>`;
-  document.getElementById("tree-rules").textContent = APP_DATA.metrics.uci_binary_tree_rules.join("\n");
+  document.getElementById("dhaka-metrics-table").innerHTML = `${html}</tbody>`;
+  document.getElementById("tree-rules").textContent = APP_DATA.metrics.dhaka_binary_tree_rules.join("\n");
   updatePredictor();
 }
 
 function updatePredictor() {
+  const corridor = document.getElementById("p-corridor").value;
   const hour = Number(document.getElementById("p-hour").value);
   const dow = Number(document.getElementById("p-dow").value);
-  const temp = Number(document.getElementById("p-temp").value);
   const rain = Number(document.getElementById("p-rain").value);
-  const clouds = Number(document.getElementById("p-clouds").value);
 
   document.getElementById("p-hour-val").textContent = String(hour).padStart(2, "0");
-  document.getElementById("p-temp-val").textContent = String(temp);
   document.getElementById("p-rain-val").textContent = rain.toFixed(1);
-  document.getElementById("p-clouds-val").textContent = String(clouds);
 
+  const staticFeats = APP_DATA.models.corridors[corridor];
   const raw = [
     hour,
     Math.sin((2 * Math.PI * hour) / 24),
     Math.cos((2 * Math.PI * hour) / 24),
     dow,
-    dow >= 5 ? 1 : 0,
-    0,
-    temp,
+    dow === 4 || dow === 5 ? 1 : 0,
     rain,
-    0,
-    clouds,
     rain > 0 ? 1 : 0,
+    ...staticFeats,
   ];
-  const bundle = APP_DATA.models.uci_multiclass;
+  const bundle = APP_DATA.models.dhaka_multiclass;
   const x = normalize(raw, bundle.mean, bundle.std);
   const names = bundle.class_names;
 
@@ -901,7 +802,7 @@ function updatePredictor() {
     .join("");
 }
 
-/* ---------- Tab 4: Q-Table Heatmaps & 4-Scenario Benchmarks ---------- */
+/* ---------- Tab 4: Q-Table Heatmaps & Real LibSignal Benchmarks ---------- */
 function renderHeatmap(containerId, phaseIdx) {
   const el = document.getElementById(containerId);
   const agent = APP_DATA.models.q_agent;
@@ -949,8 +850,8 @@ function renderQTableTab() {
     `Teacher imitation — Perceptron ${(im.perceptron * 100).toFixed(1)}%, DT ${(im.decision_tree * 100).toFixed(1)}%, MLP ${(im.mlp * 100).toFixed(1)}%`;
 
   const bench = APP_DATA.metrics.rl_benchmarks;
-  let bHtml = "<thead><tr><th>Scenario</th><th>Controller</th><th>Avg wait (steps/veh)</th><th>vs Fixed</th><th>Peak Q</th><th>Overflow</th><th>Switches</th></tr></thead><tbody>";
-  for (const sc of ["weekday_rush", "weekday_normal", "rainy_rush", "weekend"]) {
+  let bHtml = "<thead><tr><th>Scenario</th><th>Controller</th><th>Avg wait (15s steps)</th><th>vs Fixed</th><th>Throughput</th><th>Peak Q</th><th>Overflow</th><th>Switches</th></tr></thead><tbody>";
+  for (const sc of ["hangzhou_07h", "hangzhou_08h", "hangzhou_10h", "cologne1"]) {
     const fx = bench[sc].fixed.avg_wait_mean;
     for (const mKey of ["fixed", "perceptron", "decision_tree", "mlp", "q_learning"]) {
       const s = bench[sc][mKey];
@@ -959,11 +860,12 @@ function renderQTableTab() {
       bHtml += `<tr class="${mKey === "q_learning" ? "highlight" : ""}">
         <td>${SCENARIO_LABELS[sc]}</td>
         <td>${AGENT_LABELS[mKey]}</td>
-        <td class="mono">${s.avg_wait_mean.toFixed(2)} ± ${s.avg_wait_std.toFixed(2)}</td>
+        <td class="mono">${s.avg_wait_mean.toFixed(2)}</td>
         <td class="mono">${gainText}</td>
-        <td class="mono">${s.peak_queue_mean.toFixed(1)}</td>
-        <td class="mono">${s.overflow_mean.toFixed(1)}</td>
-        <td class="mono">${s.switches_mean.toFixed(1)}</td>
+        <td class="mono">${Math.round(s.throughput_mean)}</td>
+        <td class="mono">${Math.round(s.peak_queue_mean)}</td>
+        <td class="mono">${Math.round(s.overflow_mean)}</td>
+        <td class="mono">${Math.round(s.switches_mean)}</td>
       </tr>`;
     }
   }
@@ -1023,7 +925,7 @@ async function init() {
     return;
   }
 
-  ["sim-scenario", "sim-agent-a", "sim-agent-b", "sim-seed"].forEach((id) => {
+  ["sim-scenario", "sim-agent-a", "sim-agent-b"].forEach((id) => {
     document.getElementById(id).addEventListener("change", rebuildSimulation);
   });
 
@@ -1049,7 +951,7 @@ async function init() {
     SIM_STATE.playing = false;
     playBtn.textContent = "Play";
     if (SIM_STATE.rafId) cancelAnimationFrame(SIM_STATE.rafId);
-    SIM_STATE.step = 80;
+    SIM_STATE.step = 90;
     rebuildSimulation();
   });
 
@@ -1058,13 +960,13 @@ async function init() {
   });
   document.getElementById("b-run").addEventListener("click", runBoundaryLab);
 
-  ["p-hour", "p-dow", "p-temp", "p-rain", "p-clouds"].forEach((id) => {
+  ["p-corridor", "p-hour", "p-dow", "p-rain"].forEach((id) => {
     document.getElementById(id).addEventListener("input", updatePredictor);
   });
 
   rebuildSimulation();
   runBoundaryLab();
-  renderUCITab();
+  renderDhakaTab();
   renderQTableTab();
 }
 

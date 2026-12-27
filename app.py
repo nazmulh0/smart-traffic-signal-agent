@@ -1,4 +1,4 @@
-"""Interactive Streamlit dashboard for the Smart Traffic Signal Control Agent (CSE 4111 Exp 7)."""
+"""Interactive Streamlit dashboard: Dhaka 2026 + LibSignal Traffic Signal Agent (CSE 4111 Exp 7)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,7 @@ import pandas as pd
 import streamlit as st
 from matplotlib.colors import ListedColormap
 
-from src.data import (
-    REAL_FEATURE_COLUMNS,
-    make_synthetic_2d,
-)
+from src.data import REAL_FEATURE_COLUMNS, make_synthetic_2d
 from src.models import MLP, DecisionTree, Perceptron
 from src.rl import (
     FixedTimerController,
@@ -32,10 +29,10 @@ ARTIFACTS = ROOT / "artifacts"
 PLOTS = ARTIFACTS / "plots"
 
 SCENARIO_LABELS = {
-    "weekday_rush": "Weekday Rush (Dhaka-style asymmetric)",
-    "weekday_normal": "Weekday Normal",
-    "rainy_rush": "Rainy Rush (reduced capacity)",
-    "weekend": "Weekend",
+    "hangzhou_07h": "Hangzhou 07:00 (1,848 real veh)",
+    "hangzhou_08h": "Hangzhou 08:00 (2,231 real veh, Peak)",
+    "hangzhou_10h": "Hangzhou 10:00 (2,021 real veh, Unseen)",
+    "cologne1": "Cologne 1 (2,011 real veh)",
 }
 
 CONTROLLER_LABELS = {
@@ -46,8 +43,10 @@ CONTROLLER_LABELS = {
     "fixed": "Fixed Timer (6-step cycle)",
 }
 
+BUCKET_LABELS = ["0", "1–6", "7–14", "15–26", "27+"]
+
 st.set_page_config(
-    page_title="Smart Traffic Signal Agent — CSE 4111 Exp 7",
+    page_title="Smart Traffic Signal Agent — Dhaka 2026 + LibSignal",
     page_icon="🚦",
     layout="wide",
 )
@@ -76,7 +75,7 @@ def build_controllers(models_raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_steps: int) -> str:
-    """Build a crisp inline SVG diagram of a 4-way intersection with queued vehicles."""
+    """Build a crisp inline SVG 4-way intersection with queued vehicle icons."""
     n_q, s_q, e_q, w_q = info.queues
     ns_green = info.phase == 0
     ns_color = "#10B981" if ns_green else "#EF4444"
@@ -84,7 +83,6 @@ def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_ste
     phase_text = "NS GREEN" if ns_green else "EW GREEN"
 
     cars: list[str] = []
-    # Cap visible car icons per arm at 10 while showing the exact numeric queue count.
     for i in range(min(n_q, 10)):
         y = 112 - i * 10
         cars.append(f'<rect x="163" y="{y}" width="12" height="7" rx="2" fill="#38BDF8"/>')
@@ -98,13 +96,14 @@ def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_ste
         x = 221 + i * 10
         cars.append(f'<rect x="{x}" y="163" width="7" height="12" rx="2" fill="#FBBF24"/>')
 
+    mins, secs = divmod(info.tick * 15, 60)
     cars_svg = "\n".join(cars)
-    switch_badge = (
+    status_line = (
         '<text x="180" y="346" text-anchor="middle" font-size="11" '
         'font-weight="700" fill="#D97706">SWITCHED (clearance loss)</text>'
         if info.switched
         else f'<text x="180" y="346" text-anchor="middle" font-size="11" fill="#64748B">'
-        f"Hour {info.hour:02d}:00 • Step {step_idx + 1}/{total_steps}</text>"
+        f"Minute {mins:02d}:{secs:02d} • Tick {step_idx + 1}/{total_steps}</text>"
     )
 
     return f"""
@@ -141,24 +140,23 @@ def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_ste
             fill="#0F172A">W: {w_q}</text>
       <text x="336" y="238" text-anchor="end" font-size="12" font-weight="700"
             fill="#0F172A">E: {e_q}</text>
-      {switch_badge}
+      {status_line}
     </svg>
     """
 
 
-def _render_live_tab(
-    metrics: dict[str, Any], models_raw: dict[str, Any], controllers: dict[str, Any]
-) -> None:
-    st.subheader("Side-by-Side 4-Way Intersection Simulation")
+def _render_live_tab(models_raw: dict[str, Any], controllers: dict[str, Any]) -> None:
+    st.subheader("Side-by-Side Real LibSignal Intersection Replay")
     st.caption(
-        "Same random arrivals seed for both controllers so you can compare Q-Learning directly "
-        "against any baseline."
+        "Replays exact camera/loop-detector vehicle arrivals binned into 240 ticks of 15 seconds. "
+        "Hangzhou 10:00 is held out (unseen during Q-Learning training)."
     )
 
-    c1, c2, c3, c4 = st.columns([1.4, 1.3, 1.3, 0.8])
+    c1, c2, c3 = st.columns([1.6, 1.2, 1.2])
     scenario = c1.selectbox(
-        "Traffic Scenario",
+        "Real Intersection Stream",
         options=list(SCENARIO_LABELS),
+        index=1,
         format_func=lambda k: SCENARIO_LABELS[k],
     )
     primary_key = c2.selectbox(
@@ -173,28 +171,25 @@ def _render_live_tab(
         index=4,
         format_func=lambda k: CONTROLLER_LABELS[k],
     )
-    seed = int(c4.number_input("Seed", min_value=1, max_value=9999, value=1001, step=1))
 
-    profile = np.asarray(models_raw["profiles"][scenario], dtype=np.float64)
+    arrivals = np.asarray(models_raw["arrivals"][scenario], dtype=np.int64)
     trace_a = rollout_trace(
-        controllers[primary_key],
-        TrafficIntersectionEnv(profile, scenario=scenario, episode_steps=240),
-        seed=seed,
+        controllers[primary_key], TrafficIntersectionEnv(arrivals, scenario=scenario)
     )
     trace_b = rollout_trace(
-        controllers[compare_key],
-        TrafficIntersectionEnv(profile, scenario=scenario, episode_steps=240),
-        seed=seed,
+        controllers[compare_key], TrafficIntersectionEnv(arrivals, scenario=scenario)
     )
 
     def summarize(trace: list[StepInfo]) -> dict[str, float]:
         q_sum = sum(s.total_queue for s in trace)
         served = sum(s.served for s in trace)
+        overflow = sum(s.overflow for s in trace)
         end_q = trace[-1].total_queue
         return {
             "avg_wait": q_sum / max(served + end_q, 1),
             "peak_q": float(max(s.total_queue for s in trace)),
             "served": float(served),
+            "overflow": float(overflow),
             "switches": float(sum(1 for s in trace if s.switched)),
         }
 
@@ -204,28 +199,22 @@ def _render_live_tab(
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric(
-        "Agent A Avg Wait (steps/veh)",
+        "Agent A Avg Wait (15s steps/veh)",
         f"{sum_a['avg_wait']:.2f}",
-        f"{delta_wait:+.1f}% vs B",
-        delta_color="normal",
+        f"{delta_wait:+.1f}% lower vs B" if delta_wait >= 0 else f"{-delta_wait:.1f}% higher vs B",
     )
-    m2.metric("Agent B Avg Wait (steps/veh)", f"{sum_b['avg_wait']:.2f}")
-    m3.metric(
-        "Peak Queue (A vs B)",
-        f"{int(sum_a['peak_q'])} vs {int(sum_b['peak_q'])}",
-    )
+    m2.metric("Agent B Avg Wait (15s steps/veh)", f"{sum_b['avg_wait']:.2f}")
+    m3.metric("Peak Queue (A vs B)", f"{int(sum_a['peak_q'])} vs {int(sum_b['peak_q'])}")
     m4.metric(
-        "Phase Switches (A vs B)",
-        f"{int(sum_a['switches'])} vs {int(sum_b['switches'])}",
+        "Overflow / Switches (A vs B)", f"{int(sum_a['overflow'])} / {int(sum_b['overflow'])}"
     )
 
     ctrl_col1, ctrl_col2 = st.columns([3, 1])
-    step_idx = ctrl_col1.slider("Simulation Step (0 = midnight, 80 = 8 AM, 180 = 6 PM)", 0, 239, 80)
-    play = ctrl_col2.button("Play Rush Hour (6 AM–11 AM)", width="stretch")
+    step_idx = ctrl_col1.slider("Tick (15s each, 0–239 = full real hour)", 0, 239, 90)
+    play = ctrl_col2.button("Play 15-Minute Peak", width="stretch")
 
     slot_a, slot_b = st.columns(2)
-    ph_a = slot_a.empty()
-    ph_b = slot_b.empty()
+    ph_a, ph_b = slot_a.empty(), slot_b.empty()
 
     if play:
         for idx in range(60, 120):
@@ -241,7 +230,7 @@ def _render_live_tab(
                 ),
                 unsafe_allow_html=True,
             )
-            time.sleep(0.12)
+            time.sleep(0.10)
     else:
         ph_a.markdown(
             render_intersection_svg(
@@ -258,20 +247,20 @@ def _render_live_tab(
 
     queue_df = pd.DataFrame(
         {
-            "Step": np.arange(len(trace_a)),
+            "Tick": np.arange(len(trace_a)),
             CONTROLLER_LABELS[primary_key]: [s.total_queue for s in trace_a],
             CONTROLLER_LABELS[compare_key]: [s.total_queue for s in trace_b],
         }
-    ).set_index("Step")
-    st.markdown("**Total Waiting Queue Over Full 24-Hour Episode**")
+    ).set_index("Tick")
+    st.markdown("**Total Waiting Queue Across Full Real Hour**")
     st.line_chart(queue_df, height=260)
 
 
 def _render_linear_nonlinear_tab() -> None:
     st.subheader("Linear vs Nonlinear Classification Lab")
     st.caption(
-        "Demonstrates mathematically why a single-layer Perceptron fails on nonlinear data "
-        "while CART Decision Tree and NumPy MLP (Backpropagation) succeed."
+        "Shows why a single-layer Perceptron fails on nonlinear data while CART Decision Tree "
+        "and NumPy MLP (Backpropagation) succeed."
     )
 
     c1, c2, c3 = st.columns([1.2, 1.0, 1.0])
@@ -340,31 +329,32 @@ def _render_linear_nonlinear_tab() -> None:
         st.line_chart(pd.DataFrame({"Errors": p.error_history_}), height=200)
 
 
-def _render_uci_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
+def _render_dhaka_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
     ds = metrics["dataset"]
-    st.subheader("UCI 492 Metro Interstate Traffic Volume Benchmarks")
-    st.caption(f"{ds['source']} — {ds['date_start']} to {ds['date_end']} (CC BY 4.0).")
+    st.subheader("Real 2026 Dhaka City Congestion Benchmarks (81 Corridors)")
+    st.caption(
+        f"{ds['source']} — {ds['date_start']} to {ds['date_end']} (CC BY 4.0). "
+        "Features combine time, Bangladesh Fri/Sat weekend, NASA GPM rainfall, "
+        "and Overture/OSM land-use."
+    )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Raw Rows", f"{ds['raw_rows']:,}")
-    k2.metric("Cleaned Unique Hours", f"{ds['cleaned_rows']:,}")
-    k3.metric("Median Volume", f"{ds['volume_stats']['median']:,.0f} veh/hr")
-    k4.metric("Peak Volume", f"{ds['volume_stats']['max']:,} veh/hr")
+    k1.metric("Dhaka Corridors", f"{ds['raw_corridors']}")
+    k2.metric("Valid 10-min Obs", f"{ds['total_valid_obs']:,}")
+    k3.metric("Exogenous Features", f"{ds['n_features']}")
+    k4.metric("Rainy Observations", f"{ds['rainy_share']:.1%}")
 
-    if (PLOTS / "01_hourly_demand_profiles.png").exists():
-        st.image(
-            str(PLOTS / "01_hourly_demand_profiles.png"),
-            caption="Empirical 24-hour demand curves extracted from UCI 492.",
-        )
+    if (PLOTS / "01_dhaka_2026_profiles.png").exists():
+        st.image(str(PLOTS / "01_dhaka_2026_profiles.png"))
 
     st.markdown("### Held-Out Test Metrics (All Models From Scratch in NumPy)")
     rows = []
     for task_label, task_key in (
-        ("Binary (Free-Flow vs Congested)", "uci_binary"),
-        ("3-Class (Low / Medium / High)", "uci_multiclass"),
+        ("Binary (Free-Flow vs Congested)", "dhaka_binary"),
+        ("3-Class (MCI Low / Medium / High)", "dhaka_multiclass"),
     ):
         for m_key, m_name in (
-            ("perceptron", "Perceptron"),
+            ("perceptron", "Perceptron (Linear)"),
             ("decision_tree", "Decision Tree (CART)"),
             ("mlp", "MLP (Backpropagation)"),
         ):
@@ -373,46 +363,61 @@ def _render_uci_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None
                 {
                     "Task": task_label,
                     "Model": m_name,
-                    "Accuracy": f"{res['accuracy']:.2%}",
-                    "Macro F1": f"{res['macro_f1']:.2%}",
+                    "Accuracy": f"{res['accuracy']:.1%}",
+                    "Macro F1": f"{res['macro_f1']:.1%}",
                 }
             )
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
-    if (PLOTS / "03_uci_training_and_benchmark.png").exists():
-        st.image(str(PLOTS / "03_uci_training_and_benchmark.png"))
+    if (PLOTS / "03_dhaka_training_and_benchmark.png").exists():
+        st.image(str(PLOTS / "03_dhaka_training_and_benchmark.png"))
 
     left, right = st.columns(2)
     with left:
         st.markdown("**Decision Tree Top IF-THEN Rules (Binary Task)**")
-        st.code("\n".join(metrics["uci_binary_tree_rules"]), language="text")
+        st.code("\n".join(metrics["dhaka_binary_tree_rules"]), language="text")
     with right:
         st.markdown("**Decision Tree Feature Importances (Gini Gain)**")
         imp_df = (
             pd.DataFrame(
-                list(metrics["uci_binary_feature_importances"].items()),
+                list(metrics["dhaka_binary_feature_importances"].items()),
                 columns=["Feature", "Importance"],
             )
             .sort_values("Importance", ascending=False)
             .set_index("Feature")
         )
-        st.bar_chart(imp_df, height=260)
+        st.bar_chart(imp_df, height=280)
 
-    st.markdown("### Live Congestion Predictor (Try Your Own Conditions)")
-    p1, p2, p3, p4, p5 = st.columns(5)
-    hour = p1.slider("Hour (0–23)", 0, 23, 8)
-    dow = p2.selectbox(
+    st.markdown("### Live Dhaka Corridor Congestion Predictor (81 Real Corridors)")
+    corridors = list(models_raw["corridors"])
+    default_idx = corridors.index("Mirpur_12") if "Mirpur_12" in corridors else 0
+    p1, p2, p3, p4 = st.columns([1.4, 1.0, 1.0, 1.0])
+    corridor = p1.selectbox(
+        "Dhaka Corridor",
+        options=corridors,
+        index=default_idx,
+        format_func=lambda c: c.replace("_", " "),
+    )
+    hour = p2.slider("Hour (0–23)", 0, 23, 18)
+    dow = p3.selectbox(
         "Day of Week",
         options=list(range(7)),
         index=1,
-        format_func=lambda d: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d],
+        format_func=lambda d: [
+            "Mon",
+            "Tue",
+            "Wed",
+            "Thu",
+            "Fri (wknd)",
+            "Sat (wknd)",
+            "Sun",
+        ][d],
     )
-    temp_c = p3.slider("Temp (°C)", -20.0, 38.0, 18.0, 0.5)
-    rain = p4.slider("Rain (mm/h)", 0.0, 25.0, 0.0, 0.5)
-    clouds = p5.slider("Clouds (%)", 0, 100, 40, 5)
+    rain = p4.slider("NASA Rain (mm/h)", 0.0, 20.0, 0.0, 0.5)
 
-    is_weekend = int(dow >= 5)
-    is_wet = int(rain > 0)
+    is_weekend = int(dow in (4, 5))
+    is_rainy = int(rain > 0.0)
+    static_feats = models_raw["corridors"][corridor]
     raw_vec = np.array(
         [
             float(hour),
@@ -420,18 +425,15 @@ def _render_uci_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None
             np.cos(2.0 * np.pi * hour / 24.0),
             float(dow),
             float(is_weekend),
-            0.0,
-            float(temp_c),
             float(rain),
-            0.0,
-            float(clouds),
-            float(is_wet),
+            float(is_rainy),
+            *static_feats,
         ],
         dtype=np.float64,
     )
     assert len(raw_vec) == len(REAL_FEATURE_COLUMNS)
 
-    bundle = models_raw["uci_multiclass"]
+    bundle = models_raw["dhaka_multiclass"]
     x_norm = ((raw_vec - np.asarray(bundle["mean"])) / np.asarray(bundle["std"]))[None, :]
     class_names = bundle["class_names"]
     pred_cols = st.columns(3)
@@ -446,16 +448,16 @@ def _render_uci_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None
     ):
         model = loader(bundle[m_key])
         pred_cls = int(model.predict(x_norm)[0])
-        col.metric(f"{m_name}", class_names[pred_cls])
+        col.metric(m_name, class_names[pred_cls])
 
 
 def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
-    st.subheader("Q-Learning Policy, Q-Table Explorer & Multi-Scenario Benchmark")
+    st.subheader("Q-Learning Policy, Q-Table Explorer & Real LibSignal Benchmark")
 
-    if (PLOTS / "04_q_learning_and_intersection_benchmark.png").exists():
-        st.image(str(PLOTS / "04_q_learning_and_intersection_benchmark.png"))
+    if (PLOTS / "04_q_learning_and_libsignal_benchmark.png").exists():
+        st.image(str(PLOTS / "04_q_learning_and_libsignal_benchmark.png"))
 
-    st.markdown("### 4-Scenario Evaluation (30 Unseen Seeds per Scenario)")
+    st.markdown("### Real Intersection Evaluation (Exact Observed Vehicle Arrivals)")
     bench = metrics["rl_benchmarks"]
     table_rows = []
     for sc_key, sc_label in SCENARIO_LABELS.items():
@@ -467,29 +469,25 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
                 {
                     "Scenario": sc_label.split(" (")[0],
                     "Controller": m_label.split(" (")[0],
-                    "Avg Wait": f"{s['avg_wait_mean']:.2f} ± {s['avg_wait_std']:.2f}",
-                    "vs Fixed": f"{gain:+.1f}%" if m_key != "fixed" else "baseline",
-                    "Peak Q": f"{s['peak_queue_mean']:.1f}",
-                    "Overflow": f"{s['overflow_mean']:.1f}",
-                    "Switches": f"{s['switches_mean']:.1f}",
+                    "Avg Wait (15s steps)": f"{s['avg_wait_mean']:.2f}",
+                    "vs Fixed": f"{-gain:+.1f}%" if m_key != "fixed" else "baseline",
+                    "Throughput": f"{int(s['throughput_mean'])}",
+                    "Peak Q": f"{int(s['peak_queue_mean'])}",
+                    "Overflow": f"{int(s['overflow_mean'])}",
+                    "Switches": f"{int(s['switches_mean'])}",
                 }
             )
     st.dataframe(pd.DataFrame(table_rows), width="stretch", hide_index=True)
 
-    st.markdown("### Behavioral Cloning Accuracy (Why Linear Perceptron Struggles)")
+    st.markdown("### Behavioral Cloning Accuracy vs Queue-Pressure Teacher")
     im_acc = metrics["controller_imitation_accuracy"]
     c1, c2, c3 = st.columns(3)
     c1.metric("Perceptron vs Teacher", f"{im_acc['perceptron']:.1%}")
     c2.metric("Decision Tree vs Teacher", f"{im_acc['decision_tree']:.1%}")
     c3.metric("MLP (Backprop) vs Teacher", f"{im_acc['mlp']:.1%}")
-    st.caption(
-        "Choosing Keep vs Switch depends on a multiplicative interaction between phase and "
-        "(NS - EW) queue difference, which is nonlinear."
-    )
 
-    st.markdown("### Learned Q-Table Sample (`State -> Action -> Q-Values`)")
+    st.markdown("### Learned 50-State Q-Table")
     agent = QLearningAgent.from_dict(models_raw["q_agent"])
-    bucket_labels = ["0", "1–4", "5–10", "11–18", "19+"]
     q_rows = []
     for state_id in range(agent.n_states):
         ns_b, ew_b, phase = TrafficIntersectionEnv.decode_state(state_id)
@@ -497,8 +495,8 @@ def _render_rl_tab(metrics: dict[str, Any], models_raw: dict[str, Any]) -> None:
         q_rows.append(
             {
                 "State ID": state_id,
-                "NS Queue": bucket_labels[ns_b],
-                "EW Queue": bucket_labels[ew_b],
+                "NS Queue": BUCKET_LABELS[ns_b],
+                "EW Queue": BUCKET_LABELS[ew_b],
                 "Phase": "NS Green" if phase == 0 else "EW Green",
                 "Q(Keep)": round(float(q_keep), 2),
                 "Q(Switch)": round(float(q_switch), 2),
@@ -514,7 +512,8 @@ def main() -> None:
     st.markdown(
         "**CSE 4111 — Artificial Intelligence Lab (Experiment 7: Machine Learning)**  \n"
         "From-scratch **Q-Learning**, **Decision Tree**, **Perceptron**, and **MLP "
-        "(Backpropagation)** calibrated on **UCI 492 Metro Interstate Traffic Volume**."
+        "(Backpropagation)** powered by **real Dhaka 2026** (81 corridors + NASA rain) "
+        "and **LibSignal** camera/detector intersection flows."
     )
 
     if not (ARTIFACTS / "metrics.json").exists() or not (ARTIFACTS / "models.json").exists():
@@ -526,18 +525,18 @@ def main() -> None:
 
     tabs = st.tabs(
         [
-            "Live Intersection Simulator",
+            "Live Intersection Replay",
             "Linear vs Nonlinear Lab",
-            "UCI 492 Benchmarks",
+            "Dhaka 2026 Benchmarks",
             "Q-Learning & Q-Table",
         ]
     )
     with tabs[0]:
-        _render_live_tab(metrics, models_raw, controllers)
+        _render_live_tab(models_raw, controllers)
     with tabs[1]:
         _render_linear_nonlinear_tab()
     with tabs[2]:
-        _render_uci_tab(metrics, models_raw)
+        _render_dhaka_tab(metrics, models_raw)
     with tabs[3]:
         _render_rl_tab(metrics, models_raw)
 
