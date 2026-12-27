@@ -1,0 +1,402 @@
+{
+  "dataset": {
+    "source": "UCI ML Repository ID 492 (Metro Interstate Traffic Volume)",
+    "raw_rows": 48204,
+    "cleaned_rows": 40564,
+    "date_start": "2012-10-02 09:00:00",
+    "date_end": "2018-09-30 23:00:00",
+    "binary_class_counts": {
+      "Free-Flow (<3400)": 20149,
+      "Congested (>=3400)": 20415
+    },
+    "multiclass_counts": {
+      "Low (<2200)": 13257,
+      "Medium (2200-4599)": 13798,
+      "High (>=4600)": 13509
+    },
+    "volume_stats": {
+      "min": 0,
+      "median": 3429.0,
+      "mean": 3291.081402228577,
+      "max": 7280
+    }
+  },
+  "synthetic_2d": {
+    "linear": {
+      "perceptron": 1.0,
+      "decision_tree": 0.97,
+      "mlp": 1.0
+    },
+    "xor": {
+      "perceptron": 0.7,
+      "decision_tree": 0.99,
+      "mlp": 1.0
+    },
+    "circles": {
+      "perceptron": 0.58,
+      "decision_tree": 0.98,
+      "mlp": 1.0
+    }
+  },
+  "uci_binary": {
+    "perceptron": {
+      "accuracy": 0.8520833333333333,
+      "macro_f1": 0.8511798451397032,
+      "confusion_matrix": [
+        [
+          1116,
+          76
+        ],
+        [
+          279,
+          929
+        ]
+      ]
+    },
+    "decision_tree": {
+      "accuracy": 0.9466666666666667,
+      "macro_f1": 0.9466621848085846,
+      "confusion_matrix": [
+        [
+          1125,
+          67
+        ],
+        [
+          61,
+          1147
+        ]
+      ]
+    },
+    "mlp": {
+      "accuracy": 0.95,
+      "macro_f1": 0.9499899632634605,
+      "confusion_matrix": [
+        [
+          1123,
+          69
+        ],
+        [
+          51,
+          1157
+        ]
+      ]
+    }
+  },
+  "uci_multiclass": {
+    "perceptron": {
+      "accuracy": 0.7090454355981659,
+      "macro_f1": 0.7059991745260524,
+      "confusion_matrix": [
+        [
+          652,
+          118,
+          14
+        ],
+        [
+          113,
+          424,
+          279
+        ],
+        [
+          33,
+          141,
+          625
+        ]
+      ]
+    },
+    "decision_tree": {
+      "accuracy": 0.8653605669028762,
+      "macro_f1": 0.8644695607777467,
+      "confusion_matrix": [
+        [
+          739,
+          32,
+          13
+        ],
+        [
+          46,
+          593,
+          177
+        ],
+        [
+          0,
+          55,
+          744
+        ]
+      ]
+    },
+    "mlp": {
+      "accuracy": 0.8895373072113381,
+      "macro_f1": 0.8902664094814786,
+      "confusion_matrix": [
+        [
+          722,
+          50,
+          12
+        ],
+        [
+          32,
+          678,
+          106
+        ],
+        [
+          0,
+          65,
+          734
+        ]
+      ]
+    }
+  },
+  "uci_binary_feature_importances": {
+    "hour": 0.11098133685492097,
+    "hour_sin": 0.032049400080605576,
+    "hour_cos": 0.7721775314163116,
+    "day_of_week": 0.07149744046090495,
+    "is_weekend": 0.0,
+    "is_holiday": 0.0,
+    "temp_c": 0.01181636257623825,
+    "rain_1h": 0.0005611439331927625,
+    "snow_1h": 0.0008161803236759388,
+    "clouds_all": 0.00010060435415004885,
+    "is_wet": 0.0
+  },
+  "uci_binary_tree_rules": [
+    "IF hour_cos <= 0.170:",
+    "  IF day_of_week <= 0.736:",
+    "    IF temp_c <= -0.725:",
+    "      THEN class = Congested (n=902)",
+    "    ELSE (temp_c > -0.725):",
+    "      THEN class = Congested (n=2776)",
+    "  ELSE (day_of_week > 0.736):",
+    "    IF hour <= -0.294:",
+    "      THEN class = Free-Flow (n=466)",
+    "    ELSE (hour > -0.294):",
+    "      THEN class = Congested (n=1027)",
+    "ELSE (hour_cos > 0.170):",
+    "  IF hour_sin <= -1.280:",
+    "    IF day_of_week <= -0.759:",
+    "      THEN class = Free-Flow (n=106)",
+    "    ELSE (day_of_week > -0.759):",
+    "      THEN class = Congested (n=290)",
+    "  ELSE (hour_sin > -1.280):",
+    "    IF hour_sin <= -0.521:",
+    "      THEN class = Free-Flow (n=1215)",
+    "    ELSE (hour_sin > -0.521):",
+    "      THEN class = Free-Flow (n=2818)"
+  ],
+  "controller_imitation_accuracy": {
+    "perceptron": 0.5547619047619048,
+    "decision_tree": 1.0,
+    "mlp": 0.9982142857142857
+  },
+  "rl_benchmarks": {
+    "weekday_rush": {
+      "fixed": {
+        "avg_wait_mean": 7.114038121089332,
+        "avg_wait_std": 0.6194082797554227,
+        "reward_mean": -6715.788333333332,
+        "reward_std": 759.3200013480621,
+        "throughput_mean": 744.6333333333333,
+        "peak_queue_mean": 49.3,
+        "overflow_mean": 12.766666666666667,
+        "switches_mean": 34.0
+      },
+      "perceptron": {
+        "avg_wait_mean": 25.226265663430485,
+        "avg_wait_std": 1.397000977040059,
+        "reward_mean": -14969.581666666654,
+        "reward_std": 271.13465857495015,
+        "throughput_mean": 367.6,
+        "peak_queue_mean": 58.0,
+        "overflow_mean": 343.2,
+        "switches_mean": 0.43333333333333335
+      },
+      "decision_tree": {
+        "avg_wait_mean": 3.0501739920880686,
+        "avg_wait_std": 0.19416964597171077,
+        "reward_mean": -2717.873333333331,
+        "reward_std": 235.81798162047704,
+        "throughput_mean": 757.6,
+        "peak_queue_mean": 26.266666666666666,
+        "overflow_mean": 0.0,
+        "switches_mean": 54.46666666666667
+      },
+      "mlp": {
+        "avg_wait_mean": 3.0525648020649343,
+        "avg_wait_std": 0.19424835472724034,
+        "reward_mean": -2718.534999999998,
+        "reward_std": 234.94869161514129,
+        "throughput_mean": 757.6,
+        "peak_queue_mean": 26.1,
+        "overflow_mean": 0.0,
+        "switches_mean": 53.93333333333333
+      },
+      "q_learning": {
+        "avg_wait_mean": 3.1505947102885297,
+        "avg_wait_std": 0.2047002525105891,
+        "reward_mean": -2828.263333333332,
+        "reward_std": 252.22388035676227,
+        "throughput_mean": 757.8333333333334,
+        "peak_queue_mean": 25.4,
+        "overflow_mean": 0.0,
+        "switches_mean": 59.13333333333333
+      }
+    },
+    "weekday_normal": {
+      "fixed": {
+        "avg_wait_mean": 3.997687667855233,
+        "avg_wait_std": 0.12496551607975145,
+        "reward_mean": -3058.065,
+        "reward_std": 183.56453277162962,
+        "throughput_mean": 624.5666666666667,
+        "peak_queue_mean": 26.733333333333334,
+        "overflow_mean": 0.0,
+        "switches_mean": 34.0
+      },
+      "perceptron": {
+        "avg_wait_mean": 30.988056943909452,
+        "avg_wait_std": 1.779206408062051,
+        "reward_mean": -14684.548333333312,
+        "reward_std": 270.318956815625,
+        "throughput_mean": 285.1666666666667,
+        "peak_queue_mean": 55.63333333333333,
+        "overflow_mean": 293.1,
+        "switches_mean": 0.43333333333333335
+      },
+      "decision_tree": {
+        "avg_wait_mean": 2.6830162812172724,
+        "avg_wait_std": 0.133209144204178,
+        "reward_mean": -2009.6266666666659,
+        "reward_std": 150.5182739367179,
+        "throughput_mean": 624.8,
+        "peak_queue_mean": 20.766666666666666,
+        "overflow_mean": 0.0,
+        "switches_mean": 62.53333333333333
+      },
+      "mlp": {
+        "avg_wait_mean": 2.6875659715411158,
+        "avg_wait_std": 0.13512459189485526,
+        "reward_mean": -2013.926666666666,
+        "reward_std": 152.3304378280613,
+        "throughput_mean": 624.8,
+        "peak_queue_mean": 20.866666666666667,
+        "overflow_mean": 0.0,
+        "switches_mean": 62.8
+      },
+      "q_learning": {
+        "avg_wait_mean": 2.7622596543241795,
+        "avg_wait_std": 0.11597143155843649,
+        "reward_mean": -2077.3033333333324,
+        "reward_std": 145.27918291650997,
+        "throughput_mean": 624.9333333333333,
+        "peak_queue_mean": 20.9,
+        "overflow_mean": 0.0,
+        "switches_mean": 71.0
+      }
+    },
+    "rainy_rush": {
+      "fixed": {
+        "avg_wait_mean": 10.070041965871361,
+        "avg_wait_std": 1.1972880639405354,
+        "reward_mean": -6855.788333333334,
+        "reward_std": 970.9701959623796,
+        "throughput_mean": 548.1333333333333,
+        "peak_queue_mean": 49.766666666666666,
+        "overflow_mean": 7.633333333333334,
+        "switches_mean": 34.0
+      },
+      "perceptron": {
+        "avg_wait_mean": 31.37836381165535,
+        "avg_wait_std": 1.7627397952618875,
+        "reward_mean": -14235.843333333316,
+        "reward_std": 240.39606892700084,
+        "throughput_mean": 274.46666666666664,
+        "peak_queue_mean": 56.6,
+        "overflow_mean": 238.4,
+        "switches_mean": 0.43333333333333335
+      },
+      "decision_tree": {
+        "avg_wait_mean": 6.587574647377879,
+        "avg_wait_std": 1.5928530304746478,
+        "reward_mean": -4079.8616666666658,
+        "reward_std": 1037.7184663709243,
+        "throughput_mean": 558.2,
+        "peak_queue_mean": 37.7,
+        "overflow_mean": 0.36666666666666664,
+        "switches_mean": 52.733333333333334
+      },
+      "mlp": {
+        "avg_wait_mean": 6.477602478493661,
+        "avg_wait_std": 1.5780956360477623,
+        "reward_mean": -4019.5983333333334,
+        "reward_std": 1031.4016667043722,
+        "throughput_mean": 558.8,
+        "peak_queue_mean": 37.06666666666667,
+        "overflow_mean": 0.2,
+        "switches_mean": 52.3
+      },
+      "q_learning": {
+        "avg_wait_mean": 5.809638684863456,
+        "avg_wait_std": 1.5180395216823463,
+        "reward_mean": -3700.8533333333316,
+        "reward_std": 1016.2233212515621,
+        "throughput_mean": 558.4666666666667,
+        "peak_queue_mean": 34.46666666666667,
+        "overflow_mean": 0.7,
+        "switches_mean": 52.4
+      }
+    },
+    "weekend": {
+      "fixed": {
+        "avg_wait_mean": 3.6249466053148893,
+        "avg_wait_std": 0.18551649046456947,
+        "reward_mean": -1933.8166666666662,
+        "reward_std": 159.46532712648087,
+        "throughput_mean": 425.1666666666667,
+        "peak_queue_mean": 19.133333333333333,
+        "overflow_mean": 0.0,
+        "switches_mean": 34.0
+      },
+      "perceptron": {
+        "avg_wait_mean": 38.66864336536322,
+        "avg_wait_std": 2.285668860454956,
+        "reward_mean": -13653.42333333331,
+        "reward_std": 563.837079266303,
+        "throughput_mean": 204.3,
+        "peak_queue_mean": 54.4,
+        "overflow_mean": 173.2,
+        "switches_mean": 0.43333333333333335
+      },
+      "decision_tree": {
+        "avg_wait_mean": 2.2233743979836054,
+        "avg_wait_std": 0.07667057575751754,
+        "reward_mean": -1190.4416666666666,
+        "reward_std": 72.82921698894046,
+        "throughput_mean": 425.46666666666664,
+        "peak_queue_mean": 12.5,
+        "overflow_mean": 0.0,
+        "switches_mean": 58.666666666666664
+      },
+      "mlp": {
+        "avg_wait_mean": 2.257378085155637,
+        "avg_wait_std": 0.09740615453942225,
+        "reward_mean": -1206.9383333333328,
+        "reward_std": 59.17882459592727,
+        "throughput_mean": 425.46666666666664,
+        "peak_queue_mean": 12.7,
+        "overflow_mean": 0.0,
+        "switches_mean": 57.86666666666667
+      },
+      "q_learning": {
+        "avg_wait_mean": 2.3796894178095864,
+        "avg_wait_std": 0.07288173672026052,
+        "reward_mean": -1275.0816666666665,
+        "reward_std": 82.81823519343753,
+        "throughput_mean": 425.2,
+        "peak_queue_mean": 13.2,
+        "overflow_mean": 0.0,
+        "switches_mean": 69.3
+      }
+    }
+  }
+}

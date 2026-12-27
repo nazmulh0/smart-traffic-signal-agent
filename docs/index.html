@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Traffic Signal Control Agent — CSE 4111</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="signal-dot" aria-hidden="true"></span>
+        <div>
+          <h1>Smart Traffic Signal Control Agent</h1>
+          <p class="subtitle">CSE 4111 AI Lab, Experiment 7 — Nazmul Hossain (CS 2203060), NITER</p>
+        </div>
+      </div>
+      <div class="topbar-links">
+        <a class="btn-link" href="https://github.com/nazmulh0/smart-traffic-signal-agent" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="btn-link subtle" href="https://doi.org/10.24432/C5X60B" target="_blank" rel="noopener">UCI 492 Data</a>
+      </div>
+    </div>
+    <nav class="tabbar" role="tablist" aria-label="Dashboard sections">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="sim">Live simulator</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="boundary">Linear vs nonlinear</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="uci">UCI 492 benchmarks</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="qtable">Q-Table and results</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <p id="load-error" class="error-banner" hidden></p>
+
+    <!-- TAB 1: LIVE INTERSECTION SIMULATOR -->
+    <section id="tab-sim" class="panel active" role="tabpanel">
+      <div class="controls-bar">
+        <label class="field">
+          <span>Scenario</span>
+          <select id="sim-scenario">
+            <option value="weekday_rush">Weekday rush (asymmetric)</option>
+            <option value="weekday_normal">Weekday normal</option>
+            <option value="rainy_rush">Rainy rush (reduced capacity)</option>
+            <option value="weekend">Weekend</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Agent A (left)</span>
+          <select id="sim-agent-a">
+            <option value="q_learning" selected>Q-Learning (RL)</option>
+            <option value="mlp">MLP (backpropagation)</option>
+            <option value="decision_tree">Decision tree (CART)</option>
+            <option value="perceptron">Perceptron (linear)</option>
+            <option value="fixed">Fixed timer (6-step)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Agent B (right)</span>
+          <select id="sim-agent-b">
+            <option value="fixed" selected>Fixed timer (6-step)</option>
+            <option value="q_learning">Q-Learning (RL)</option>
+            <option value="mlp">MLP (backpropagation)</option>
+            <option value="decision_tree">Decision tree (CART)</option>
+            <option value="perceptron">Perceptron (linear)</option>
+          </select>
+        </label>
+        <label class="field narrow">
+          <span>Seed</span>
+          <input id="sim-seed" type="number" min="1" max="9999" value="1001">
+        </label>
+        <label class="field narrow">
+          <span>Speed</span>
+          <select id="sim-speed">
+            <option value="1">1x</option>
+            <option value="2" selected>2x</option>
+            <option value="4">4x</option>
+          </select>
+        </label>
+        <div class="btn-group">
+          <button id="sim-play" class="btn-primary">Play</button>
+          <button id="sim-reset" class="btn-secondary">Reset</button>
+        </div>
+      </div>
+
+      <div class="metrics-strip">
+        <div class="metric-item">
+          <span class="metric-label">Agent A wait time</span>
+          <span class="metric-value" id="m-wait-a">--</span>
+          <span class="metric-note" id="m-wait-delta">Running identical arrivals</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Agent B wait time</span>
+          <span class="metric-value" id="m-wait-b">--</span>
+          <span class="metric-note">steps / vehicle</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Peak total queue</span>
+          <span class="metric-value" id="m-peak">--</span>
+          <span class="metric-note">Agent A vs Agent B</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Vehicles served</span>
+          <span class="metric-value" id="m-served">--</span>
+          <span class="metric-note" id="m-switches">Switches: --</span>
+        </div>
+      </div>
+
+      <div class="intersection-grid">
+        <figure class="road-card">
+          <figcaption class="road-header">
+            <span id="label-a" class="road-title">Q-Learning (RL)</span>
+            <span id="badge-a" class="phase-pill">NS green</span>
+          </figcaption>
+          <canvas id="canvas-a" width="420" height="420" aria-label="Intersection simulation for Agent A"></canvas>
+          <div class="road-stats" id="stats-a"></div>
+        </figure>
+        <figure class="road-card">
+          <figcaption class="road-header">
+            <span id="label-b" class="road-title">Fixed timer (6-step)</span>
+            <span id="badge-b" class="phase-pill">NS green</span>
+          </figcaption>
+          <canvas id="canvas-b" width="420" height="420" aria-label="Intersection simulation for Agent B"></canvas>
+          <div class="road-stats" id="stats-b"></div>
+        </figure>
+      </div>
+
+      <div class="timeline-card">
+        <div class="timeline-top">
+          <span class="timeline-title">24-hour episode timeline</span>
+          <span class="mono" id="sim-clock">08:00 (Step 80 / 240)</span>
+        </div>
+        <input id="sim-scrubber" type="range" min="0" max="239" value="80" aria-label="Simulation step">
+        <canvas id="chart-queues" width="1100" height="210" aria-label="Total waiting queue chart over 24 hours"></canvas>
+        <div class="chart-legend">
+          <span><i class="swatch" style="background:#0f766e"></i><span id="legend-a">Agent A</span></span>
+          <span><i class="swatch" style="background:#dc2626"></i><span id="legend-b">Agent B</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LINEAR VS NONLINEAR LAB -->
+    <section id="tab-boundary" class="panel" role="tabpanel">
+      <div class="section-intro">
+        <h2>Why a single Perceptron fails on nonlinear data</h2>
+        <p>Train a fresh Perceptron, CART Decision Tree, and 2-layer MLP (backpropagation) right in your browser. Adjust noise or hidden units to watch decision boundaries shift.</p>
+      </div>
+      <div class="controls-bar">
+        <label class="field">
+          <span>Geometry</span>
+          <select id="b-kind">
+            <option value="linear">Linearly separable</option>
+            <option value="xor" selected>Nonlinear XOR</option>
+            <option value="circles">Nonlinear concentric circles</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Noise (<span id="b-noise-val">0.14</span>)</span>
+          <input id="b-noise" type="range" min="0.05" max="0.28" step="0.01" value="0.14">
+        </label>
+        <label class="field">
+          <span>MLP hidden units (<span id="b-hidden-val">16</span>)</span>
+          <input id="b-hidden" type="range" min="4" max="24" step="4" value="16">
+        </label>
+        <div class="btn-group">
+          <button id="b-run" class="btn-primary">Retrain</button>
+        </div>
+      </div>
+
+      <div class="boundary-grid">
+        <figure class="surface-box">
+          <figcaption class="box-head">
+            <span>Perceptron (linear)</span>
+            <span class="mono acc-badge" id="acc-perc">--</span>
+          </figcaption>
+          <canvas id="canvas-b-perc" width="320" height="280"></canvas>
+        </figure>
+        <figure class="surface-box">
+          <figcaption class="box-head">
+            <span>Decision tree (CART)</span>
+            <span class="mono acc-badge" id="acc-tree">--</span>
+          </figcaption>
+          <canvas id="canvas-b-tree" width="320" height="280"></canvas>
+        </figure>
+        <figure class="surface-box">
+          <figcaption class="box-head">
+            <span>MLP (backpropagation)</span>
+            <span class="mono acc-badge" id="acc-mlp">--</span>
+          </figcaption>
+          <canvas id="canvas-b-mlp" width="320" height="280"></canvas>
+        </figure>
+      </div>
+
+      <div class="two-col">
+        <div class="surface-box">
+          <div class="box-head"><span>MLP cross-entropy loss per epoch</span></div>
+          <canvas id="chart-mlp-loss" width="520" height="200"></canvas>
+        </div>
+        <div class="surface-box">
+          <div class="box-head"><span>Perceptron misclassifications per epoch</span></div>
+          <canvas id="chart-perc-err" width="520" height="200"></canvas>
+        </div>
+      </div>
+
+      <div class="surface-box">
+        <div class="box-head"><span>Python reference benchmark (from src/train.py)</span></div>
+        <img class="report-img" src="plots/02_linear_vs_nonlinear_boundaries.png" alt="Linear vs nonlinear decision boundaries generated by Python training pipeline">
+      </div>
+    </section>
+
+    <!-- TAB 3: UCI 492 BENCHMARKS -->
+    <section id="tab-uci" class="panel" role="tabpanel">
+      <div class="section-intro">
+        <h2>UCI 492 Metro Interstate Traffic Volume</h2>
+        <p id="uci-caption">Real hourly observations cleaned of sensor glitches and duplicates, used for congestion classification and intersection demand calibration.</p>
+      </div>
+
+      <div class="metrics-strip" id="uci-kpis"></div>
+
+      <div class="surface-box">
+        <div class="box-head"><span>Live congestion predictor (exact exported NumPy weights, 3-class model)</span></div>
+        <div class="predictor-controls">
+          <label class="field">
+            <span>Hour (<span id="p-hour-val">08</span>:00)</span>
+            <input id="p-hour" type="range" min="0" max="23" value="8">
+          </label>
+          <label class="field">
+            <span>Day of week</span>
+            <select id="p-dow">
+              <option value="0">Monday</option>
+              <option value="1" selected>Tuesday</option>
+              <option value="2">Wednesday</option>
+              <option value="3">Thursday</option>
+              <option value="4">Friday</option>
+              <option value="5">Saturday</option>
+              <option value="6">Sunday</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Temperature (<span id="p-temp-val">18</span> °C)</span>
+            <input id="p-temp" type="range" min="-20" max="38" value="18">
+          </label>
+          <label class="field">
+            <span>Rain (<span id="p-rain-val">0.0</span> mm/h)</span>
+            <input id="p-rain" type="range" min="0" max="25" step="0.5" value="0">
+          </label>
+          <label class="field">
+            <span>Clouds (<span id="p-clouds-val">40</span>%)</span>
+            <input id="p-clouds" type="range" min="0" max="100" step="5" value="40">
+          </label>
+        </div>
+        <div class="pred-output-grid" id="pred-outputs"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="surface-box">
+          <div class="box-head"><span>Held-out test metrics (12,000 stratified sample)</span></div>
+          <div class="table-wrap">
+            <table id="uci-metrics-table"></table>
+          </div>
+        </div>
+        <div class="surface-box">
+          <div class="box-head"><span>Decision tree top IF-THEN rules (binary task)</span></div>
+          <pre class="rules-pre" id="tree-rules"></pre>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="surface-box">
+          <div class="box-head"><span>Empirical 24-hour demand profiles</span></div>
+          <img class="report-img" src="plots/01_hourly_demand_profiles.png" alt="Empirical 24-hour demand curves from UCI 492">
+        </div>
+        <div class="surface-box">
+          <div class="box-head"><span>Training curves and test accuracy</span></div>
+          <img class="report-img" src="plots/03_uci_training_and_benchmark.png" alt="UCI 492 training curves and accuracy comparison">
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Q-TABLE & BENCHMARKS -->
+    <section id="tab-qtable" class="panel" role="tabpanel">
+      <div class="section-intro">
+        <h2>Learned Q-Learning policy and 4-scenario evaluation</h2>
+        <p>Q-Learning learns autonomously from delayed rewards across 50 discrete states. Supervised controllers imitate a queue-pressure teacher; Perceptron drops to 55.5% because switching depends on a nonlinear phase-by-queue interaction.</p>
+      </div>
+
+      <div class="two-col">
+        <div class="surface-box">
+          <div class="box-head">
+            <span>NS green policy heatmap (Q(Switch) − Q(Keep))</span>
+            <span class="mono" id="hm-readout">Hover a cell</span>
+          </div>
+          <div id="hm-ns" class="heatmap-wrap"></div>
+        </div>
+        <div class="surface-box">
+          <div class="box-head">
+            <span>EW green policy heatmap (Q(Switch) − Q(Keep))</span>
+            <span class="mono">Blue = Keep, Red = Switch</span>
+          </div>
+          <div id="hm-ew" class="heatmap-wrap"></div>
+        </div>
+      </div>
+
+      <div class="surface-box">
+        <div class="box-head"><span>30-seed benchmark across all traffic scenarios (avg wait time in steps/vehicle, lower is better)</span></div>
+        <div class="table-wrap">
+          <table id="rl-bench-table"></table>
+        </div>
+      </div>
+
+      <div class="surface-box">
+        <div class="box-head"><span>Reward convergence and scenario plot</span></div>
+        <img class="report-img" src="plots/04_q_learning_and_intersection_benchmark.png" alt="Q-Learning reward convergence, policy heatmaps, and scenario wait time comparison">
+      </div>
+
+      <div class="surface-box">
+        <div class="box-head">
+          <span>Full 50-state learned Q-table</span>
+          <span class="mono" id="clone-summary"></span>
+        </div>
+        <div class="table-wrap scroll-y">
+          <table id="qtable-raw"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Built from scratch with NumPy, calibrated on UCI 492 (CC BY 4.0). Client-side simulation executes the exact exported Python weights and Q-table with zero backend dependency.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
