@@ -23,6 +23,12 @@
       "hangzhou_08h": 2231,
       "hangzhou_10h": 2021,
       "cologne1": 2011
+    },
+    "libsignal_turning_vehicles": {
+      "hangzhou_07h": 274,
+      "hangzhou_08h": 333,
+      "hangzhou_10h": 302,
+      "cologne1": 1098
     }
   },
   "synthetic_2d": {
@@ -196,217 +202,217 @@
     "      THEN class = Free-Flow (n=3853)"
   ],
   "controller_imitation_accuracy": {
-    "perceptron": 0.6930555555555555,
-    "decision_tree": 0.9990740740740741,
-    "mlp": 0.9953703703703703
+    "perceptron": 0.4440972222222222,
+    "decision_tree": 0.9232638888888889,
+    "mlp": 0.990625
   },
   "rl_benchmarks": {
     "hangzhou_07h": {
       "fixed": {
-        "avg_wait_mean": 5.003977272727273,
+        "avg_wait_mean": 6.596717467760844,
         "avg_wait_std": 0.0,
-        "reward_mean": -10803.550000000001,
+        "reward_mean": -13733.2,
         "reward_std": 0.0,
-        "throughput_mean": 1745.0,
-        "peak_queue_mean": 69.0,
-        "overflow_mean": 88.0,
-        "switches_mean": 34.0
+        "throughput_mean": 1662.0,
+        "peak_queue_mean": 78.0,
+        "overflow_mean": 142.0,
+        "switches_mean": 53.0
       },
       "perceptron": {
-        "avg_wait_mean": 9.855297157622738,
+        "avg_wait_mean": 23.142977291841884,
         "avg_wait_std": 0.0,
-        "reward_mean": -20076.8,
+        "reward_mean": -32518.899999999998,
         "reward_std": 0.0,
-        "throughput_mean": 1473.0,
-        "peak_queue_mean": 87.0,
-        "overflow_mean": 300.0,
-        "switches_mean": 12.0
+        "throughput_mean": 1034.0,
+        "peak_queue_mean": 159.0,
+        "overflow_mean": 659.0,
+        "switches_mean": 14.0
       },
       "decision_tree": {
-        "avg_wait_mean": 3.043407487791644,
+        "avg_wait_mean": 4.8242950108459866,
         "avg_wait_std": 0.0,
-        "reward_mean": -6445.850000000003,
+        "reward_mean": -10062.099999999999,
         "reward_std": 0.0,
-        "throughput_mean": 1826.0,
-        "peak_queue_mean": 54.0,
-        "overflow_mean": 5.0,
-        "switches_mean": 62.0
+        "throughput_mean": 1812.0,
+        "peak_queue_mean": 69.0,
+        "overflow_mean": 4.0,
+        "switches_mean": 78.0
       },
       "mlp": {
-        "avg_wait_mean": 3.043407487791644,
+        "avg_wait_mean": 4.416078218359587,
         "avg_wait_std": 0.0,
-        "reward_mean": -6445.850000000003,
+        "reward_mean": -9223.800000000008,
         "reward_std": 0.0,
-        "throughput_mean": 1826.0,
-        "peak_queue_mean": 54.0,
-        "overflow_mean": 5.0,
-        "switches_mean": 62.0
+        "throughput_mean": 1809.0,
+        "peak_queue_mean": 59.0,
+        "overflow_mean": 7.0,
+        "switches_mean": 77.0
       },
       "q_learning": {
-        "avg_wait_mean": 3.0615133369624385,
+        "avg_wait_mean": 4.508972267536705,
         "avg_wait_std": 0.0,
-        "reward_mean": -6563.200000000001,
+        "reward_mean": -9365.1,
         "reward_std": 0.0,
-        "throughput_mean": 1820.0,
-        "peak_queue_mean": 54.0,
-        "overflow_mean": 11.0,
-        "switches_mean": 62.0
+        "throughput_mean": 1815.0,
+        "peak_queue_mean": 58.0,
+        "overflow_mean": 9.0,
+        "switches_mean": 73.0
       }
     },
     "hangzhou_08h": {
       "fixed": {
-        "avg_wait_mean": 5.712949976624591,
+        "avg_wait_mean": 7.0120845921450154,
         "avg_wait_std": 0.0,
-        "reward_mean": -14439.6,
+        "reward_mean": -17163.9,
         "reward_std": 0.0,
-        "throughput_mean": 2102.0,
-        "peak_queue_mean": 81.0,
-        "overflow_mean": 92.0,
-        "switches_mean": 34.0
+        "throughput_mean": 1944.0,
+        "peak_queue_mean": 91.0,
+        "overflow_mean": 245.0,
+        "switches_mean": 53.0
       },
       "perceptron": {
-        "avg_wait_mean": 9.276607854297097,
+        "avg_wait_mean": 20.427871148459385,
         "avg_wait_std": 0.0,
-        "reward_mean": -21550.450000000004,
+        "reward_mean": -34748.6,
         "reward_std": 0.0,
-        "throughput_mean": 1693.0,
-        "peak_queue_mean": 102.0,
-        "overflow_mean": 474.0,
-        "switches_mean": 12.0
+        "throughput_mean": 1278.0,
+        "peak_queue_mean": 162.0,
+        "overflow_mean": 803.0,
+        "switches_mean": 22.0
       },
       "decision_tree": {
-        "avg_wait_mean": 4.909008189262966,
+        "avg_wait_mean": 5.260081558676937,
         "avg_wait_std": 0.0,
-        "reward_mean": -11856.0,
+        "reward_mean": -13039.1,
         "reward_std": 0.0,
-        "throughput_mean": 2155.0,
-        "peak_queue_mean": 84.0,
-        "overflow_mean": 33.0,
-        "switches_mean": 64.0
+        "throughput_mean": 2168.0,
+        "peak_queue_mean": 83.0,
+        "overflow_mean": 24.0,
+        "switches_mean": 79.0
       },
       "mlp": {
-        "avg_wait_mean": 5.259157509157509,
+        "avg_wait_mean": 5.0072007200720074,
         "avg_wait_std": 0.0,
-        "reward_mean": -12640.800000000007,
+        "reward_mean": -12439.100000000006,
         "reward_std": 0.0,
-        "throughput_mean": 2141.0,
-        "peak_queue_mean": 85.0,
-        "overflow_mean": 47.0,
-        "switches_mean": 66.0
+        "throughput_mean": 2182.0,
+        "peak_queue_mean": 81.0,
+        "overflow_mean": 9.0,
+        "switches_mean": 77.0
       },
       "q_learning": {
-        "avg_wait_mean": 4.546709618039577,
+        "avg_wait_mean": 5.067773788150808,
         "avg_wait_std": 0.0,
-        "reward_mean": -11524.000000000016,
+        "reward_mean": -12622.999999999995,
         "reward_std": 0.0,
-        "throughput_mean": 2132.0,
-        "peak_queue_mean": 78.0,
-        "overflow_mean": 58.0,
-        "switches_mean": 56.0
+        "throughput_mean": 2183.0,
+        "peak_queue_mean": 76.0,
+        "overflow_mean": 3.0,
+        "switches_mean": 79.0
       }
     },
     "hangzhou_10h": {
       "fixed": {
-        "avg_wait_mean": 4.22117763483424,
+        "avg_wait_mean": 6.397111913357401,
         "avg_wait_std": 0.0,
-        "reward_mean": -10073.149999999998,
+        "reward_mean": -14968.999999999998,
         "reward_std": 0.0,
-        "throughput_mean": 1976.0,
-        "peak_queue_mean": 60.0,
-        "overflow_mean": 0.0,
-        "switches_mean": 34.0
+        "throughput_mean": 1891.0,
+        "peak_queue_mean": 81.0,
+        "overflow_mean": 82.0,
+        "switches_mean": 53.0
       },
       "perceptron": {
-        "avg_wait_mean": 10.777478084962913,
+        "avg_wait_mean": 18.093555093555093,
         "avg_wait_std": 0.0,
-        "reward_mean": -21793.950000000004,
+        "reward_mean": -30971.999999999993,
         "reward_std": 0.0,
-        "throughput_mean": 1413.0,
-        "peak_queue_mean": 85.0,
-        "overflow_mean": 538.0,
-        "switches_mean": 12.0
+        "throughput_mean": 1290.0,
+        "peak_queue_mean": 163.0,
+        "overflow_mean": 578.0,
+        "switches_mean": 28.0
       },
       "decision_tree": {
-        "avg_wait_mean": 2.9193468579910937,
+        "avg_wait_mean": 4.624007936507937,
         "avg_wait_std": 0.0,
-        "reward_mean": -6770.2,
+        "reward_mean": -10535.499999999998,
         "reward_std": 0.0,
-        "throughput_mean": 1994.0,
-        "peak_queue_mean": 46.0,
-        "overflow_mean": 0.0,
-        "switches_mean": 68.0
+        "throughput_mean": 1961.0,
+        "peak_queue_mean": 67.0,
+        "overflow_mean": 5.0,
+        "switches_mean": 79.0
       },
       "mlp": {
-        "avg_wait_mean": 2.9193468579910937,
+        "avg_wait_mean": 4.362196932211776,
         "avg_wait_std": 0.0,
-        "reward_mean": -6770.2,
+        "reward_mean": -9969.199999999997,
         "reward_std": 0.0,
-        "throughput_mean": 1994.0,
-        "peak_queue_mean": 46.0,
+        "throughput_mean": 1985.0,
+        "peak_queue_mean": 77.0,
         "overflow_mean": 0.0,
-        "switches_mean": 68.0
+        "switches_mean": 78.0
       },
       "q_learning": {
-        "avg_wait_mean": 3.052449282533399,
+        "avg_wait_mean": 4.307082714214958,
         "avg_wait_std": 0.0,
-        "reward_mean": -7090.750000000002,
+        "reward_mean": -9880.700000000003,
         "reward_std": 0.0,
-        "throughput_mean": 1999.0,
-        "peak_queue_mean": 46.0,
-        "overflow_mean": 0.0,
-        "switches_mean": 73.0
+        "throughput_mean": 1983.0,
+        "peak_queue_mean": 62.0,
+        "overflow_mean": 2.0,
+        "switches_mean": 78.0
       }
     },
     "cologne1": {
       "fixed": {
-        "avg_wait_mean": 5.914364640883978,
+        "avg_wait_mean": 11.865089514066495,
         "avg_wait_std": 0.0,
-        "reward_mean": -12848.750000000004,
+        "reward_mean": -22171.1,
         "reward_std": 0.0,
-        "throughput_mean": 1769.0,
-        "peak_queue_mean": 92.0,
-        "overflow_mean": 201.0,
-        "switches_mean": 34.0
+        "throughput_mean": 1475.0,
+        "peak_queue_mean": 110.0,
+        "overflow_mean": 447.0,
+        "switches_mean": 53.0
       },
       "perceptron": {
-        "avg_wait_mean": 11.398141529664045,
+        "avg_wait_mean": 59.396880415944544,
         "avg_wait_std": 0.0,
-        "reward_mean": -21914.09999999999,
+        "reward_mean": -41883.0,
         "reward_std": 0.0,
-        "throughput_mean": 1338.0,
-        "peak_queue_mean": 89.0,
-        "overflow_mean": 612.0,
-        "switches_mean": 14.0
+        "throughput_mean": 427.0,
+        "peak_queue_mean": 160.0,
+        "overflow_mean": 1434.0,
+        "switches_mean": 0.0
       },
       "decision_tree": {
-        "avg_wait_mean": 6.413390010626992,
+        "avg_wait_mean": 8.526431718061675,
         "avg_wait_std": 0.0,
-        "reward_mean": -13288.299999999996,
+        "reward_mean": -17448.7,
         "reward_std": 0.0,
-        "throughput_mean": 1833.0,
-        "peak_queue_mean": 91.0,
-        "overflow_mean": 129.0,
-        "switches_mean": 62.0
+        "throughput_mean": 1767.0,
+        "peak_queue_mean": 121.0,
+        "overflow_mean": 195.0,
+        "switches_mean": 78.0
       },
       "mlp": {
-        "avg_wait_mean": 6.413390010626992,
+        "avg_wait_mean": 7.950026867275659,
         "avg_wait_std": 0.0,
-        "reward_mean": -13288.299999999996,
+        "reward_mean": -16482.499999999996,
         "reward_std": 0.0,
-        "throughput_mean": 1833.0,
-        "peak_queue_mean": 91.0,
-        "overflow_mean": 129.0,
-        "switches_mean": 62.0
+        "throughput_mean": 1805.0,
+        "peak_queue_mean": 104.0,
+        "overflow_mean": 150.0,
+        "switches_mean": 76.0
       },
       "q_learning": {
-        "avg_wait_mean": 5.515829694323144,
+        "avg_wait_mean": 9.007352941176471,
         "avg_wait_std": 0.0,
-        "reward_mean": -12068.850000000006,
+        "reward_mean": -18324.70000000001,
         "reward_std": 0.0,
-        "throughput_mean": 1793.0,
-        "peak_queue_mean": 95.0,
-        "overflow_mean": 179.0,
-        "switches_mean": 44.0
+        "throughput_mean": 1714.0,
+        "peak_queue_mean": 129.0,
+        "overflow_mean": 243.0,
+        "switches_mean": 64.0
       }
     }
   }

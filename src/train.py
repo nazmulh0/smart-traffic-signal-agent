@@ -282,7 +282,7 @@ def _moving_avg(values: list[float], window: int = 30) -> np.ndarray:
 
 def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, Any]]) -> None:
     fig = plt.figure(figsize=(13.6, 8.2))
-    gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.15], hspace=0.42, wspace=0.48)
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.0, 1.15], hspace=0.42, wspace=0.32)
 
     ax_rew = fig.add_subplot(gs[0, 0])
     ep = np.arange(1, len(agent.episode_rewards_) + 1)
@@ -291,47 +291,53 @@ def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, A
     ax_rew.plot(
         np.arange(35, len(ep) + 1), ma, color=PALETTE["q_learning"], lw=2.2, label="35-ep MA"
     )
-    ax_rew.set_xlabel("Episode (rotated across 3 real flows)")
+    ax_rew.set_xlabel("Episode (rotated across 3 real 8-lane flows)")
     ax_rew.set_ylabel("Total Reward")
-    ax_rew.set_title("Q-Learning Reward Convergence")
+    ax_rew.set_title("4-Phase Q-Learning Reward Convergence")
     ax_rew.legend(fontsize=8)
 
-    for phase_idx, phase_name in enumerate(("NS Green", "EW Green")):
-        ax_hm = fig.add_subplot(gs[0, 1 + phase_idx])
-        adv = np.zeros((5, 5), dtype=np.float64)
-        for ns_b in range(5):
-            for ew_b in range(5):
-                s = (ns_b * 5 + ew_b) * 2 + phase_idx
-                adv[ns_b, ew_b] = agent.q_table[s, 1] - agent.q_table[s, 0]
-        vmax = max(float(np.abs(adv).max()), 1.0)
-        im = ax_hm.imshow(adv, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
-        for r in range(5):
-            for c in range(5):
-                ax_hm.text(
-                    c,
-                    r,
-                    "S" if adv[r, c] > 0 else "K",
-                    ha="center",
-                    va="center",
-                    fontsize=8,
-                    fontweight="bold",
-                )
-        ax_hm.set_xticks(range(5))
-        ax_hm.set_yticks(range(5))
-        ax_hm.set_xticklabels(["0", "1–6", "7–14", "15–26", "27+"], fontsize=7.5)
-        ax_hm.set_yticklabels(["0", "1–6", "7–14", "15–26", "27+"], fontsize=7.5)
-        ax_hm.set_xlabel("EW Queue Bucket")
-        ax_hm.set_ylabel("NS Queue Bucket")
-        ax_hm.set_title(f"{phase_name} Policy (S=Switch, K=Keep)", fontsize=10)
-        fig.colorbar(im, ax=ax_hm, fraction=0.046, pad=0.05)
+    # Top-right: 4x4 learned policy matrix when gap is large (gap_bucket=2, current not empty)
+    ax_hm = fig.add_subplot(gs[0, 1])
+    phase_short = ["NS-Str", "NS-Turn", "EW-Str", "EW-Turn"]
+    best_mat = np.zeros((4, 4), dtype=np.int64)
+    adv_mat = np.zeros((4, 4), dtype=np.float64)
+    for cur_p in range(4):
+        for dom_p in range(4):
+            s = ((cur_p * 4 + dom_p) * 2 + 0) * 3 + 2
+            q_vals = agent.q_table[s]
+            best_a = int(np.argmax(q_vals))
+            best_mat[cur_p, dom_p] = best_a
+            adv_mat[cur_p, dom_p] = q_vals[best_a] - q_vals[cur_p]
+    im = ax_hm.imshow(adv_mat, cmap="YlGnBu", vmin=0.0)
+    ax_hm.grid(False)
+    for r in range(4):
+        for c in range(4):
+            ax_hm.text(
+                c,
+                r,
+                phase_short[best_mat[r, c]],
+                ha="center",
+                va="center",
+                fontsize=8.5,
+                fontweight="bold",
+                color="white" if adv_mat[r, c] > adv_mat.max() * 0.55 else "#0F172A",
+            )
+    ax_hm.set_xticks(range(4))
+    ax_hm.set_yticks(range(4))
+    ax_hm.set_xticklabels(phase_short, fontsize=8.5)
+    ax_hm.set_yticklabels(phase_short, fontsize=8.5)
+    ax_hm.set_xlabel("Heaviest Waiting Phase (argmax)")
+    ax_hm.set_ylabel("Current Green Phase")
+    ax_hm.set_title("Learned 4-Phase Action (Heavy Queue Gap >= 7)")
+    fig.colorbar(im, ax=ax_hm, fraction=0.046, pad=0.04, label="Advantage vs Stay")
 
     ax_bar = fig.add_subplot(gs[1, :])
     methods = [
-        ("fixed", "Fixed Timer"),
-        ("perceptron", "Perceptron"),
-        ("decision_tree", "Decision Tree"),
-        ("mlp", "MLP (Backprop)"),
-        ("q_learning", "Q-Learning (RL)"),
+        ("fixed", "Fixed 4-Phase"),
+        ("perceptron", "Perceptron (4-class)"),
+        ("decision_tree", "Decision Tree (4-class)"),
+        ("mlp", "MLP Backprop (4-class)"),
+        ("q_learning", "Q-Learning (4-phase RL)"),
     ]
     x = np.arange(len(LIBSIGNAL_SCENARIOS))
     width = 0.155
@@ -357,9 +363,9 @@ def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, A
     ax_bar.set_ylim(0, ymax * 1.24)
     ax_bar.set_ylabel("Avg Wait (15s steps / veh — lower is better)")
     ax_bar.set_title(
-        "Real LibSignal 4-Way Intersection Benchmark (Exact Observed Vehicle Arrivals)"
+        "4-Phase Protected-Turn Benchmark on Real LibSignal Flows (8 Straight + Turning Lanes)"
     )
-    ax_bar.legend(ncol=5, loc="upper center", fontsize=8.5, frameon=True)
+    ax_bar.legend(ncol=5, loc="upper center", fontsize=8.2, frameon=True)
 
     fig.subplots_adjust(left=0.085, right=0.96, top=0.93, bottom=0.10)
     fig.savefig(PLOTS_DIR / "04_q_learning_and_libsignal_benchmark.png", dpi=160)
@@ -407,6 +413,9 @@ def main() -> None:
         "libsignal_vehicles": {
             sc: int(load_libsignal_arrivals(sc).sum()) for sc in LIBSIGNAL_SCENARIOS
         },
+        "libsignal_turning_vehicles": {
+            sc: int(load_libsignal_arrivals(sc)[:, 1::2].sum()) for sc in LIBSIGNAL_SCENARIOS
+        },
     }
 
     print("[2/5] Running linear vs nonlinear 2D classification benchmarks...")
@@ -442,37 +451,39 @@ def main() -> None:
     )
     _plot_dhaka_results(bin_metrics, multi_metrics, bin_models["mlp"], bin_models["perceptron"])
 
-    print("[4/5] Training Q-Learning & baselines on real LibSignal arrival streams...")
+    print("[4/5] Training 4-phase Q-Learning & baselines on 8-lane LibSignal flows...")
     arrivals_map = {sc: load_libsignal_arrivals(sc) for sc in LIBSIGNAL_SCENARIOS}
     train_envs = [
         TrafficIntersectionEnv(arrivals_map[sc], scenario=sc, seed=42) for sc in TRAIN_SCENARIOS
     ]
     q_agent = QLearningAgent(
+        n_states=TrafficIntersectionEnv.N_STATES,
+        n_actions=TrafficIntersectionEnv.N_ACTIONS,
         alpha=0.18,
         alpha_end=0.015,
-        gamma=0.92,
+        gamma=0.90,
         epsilon_start=1.0,
         epsilon_end=0.02,
         epsilon_decay=0.994,
         seed=42,
     ).train(train_envs, episodes=900, seed=42)
 
-    X_im, y_im, im_mean, im_std = collect_imitation_dataset(train_envs, episodes=45, seed=123)
+    X_im, y_im, im_mean, im_std = collect_imitation_dataset(train_envs, episodes=60, seed=123)
     n_split = int(0.8 * len(y_im))
     ctrl_metrics, ctrl_models = _train_supervised_suite(
         X_im[:n_split],
         y_im[:n_split],
         X_im[n_split:],
         y_im[n_split:],
-        n_classes=2,
-        tree_depth=6,
-        mlp_dims=(24, 12),
+        n_classes=4,
+        tree_depth=7,
+        mlp_dims=(32, 16),
         mlp_epochs=80,
         seed=42,
     )
 
     controllers = {
-        "fixed": FixedTimerController(cycle_steps=6),
+        "fixed": FixedTimerController(),
         "perceptron": SupervisedController(ctrl_models["perceptron"], im_mean, im_std),
         "decision_tree": SupervisedController(ctrl_models["decision_tree"], im_mean, im_std),
         "mlp": SupervisedController(ctrl_models["mlp"], im_mean, im_std),
