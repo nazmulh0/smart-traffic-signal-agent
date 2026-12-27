@@ -223,9 +223,13 @@ def make_synthetic_2d(
                 np.column_stack([radii_out * np.cos(angles_out), radii_out * np.sin(angles_out)]),
             ]
         )
-        y = np.concatenate([np.zeros(half, dtype=np.int64), np.ones(n_samples - half, dtype=np.int64)])
+        y = np.concatenate(
+            [np.zeros(half, dtype=np.int64), np.ones(n_samples - half, dtype=np.int64)]
+        )
     else:
-        raise ValueError(f"Unknown synthetic kind '{kind}'. Expected 'linear', 'xor', or 'circles'.")
+        raise ValueError(
+            f"Unknown synthetic kind '{kind}'. Expected 'linear', 'xor', or 'circles'."
+        )
 
     train_idx, test_idx = stratified_split_indices(y, test_ratio=0.25, seed=seed)
     X_train_raw, y_train = X[train_idx], y[train_idx]
