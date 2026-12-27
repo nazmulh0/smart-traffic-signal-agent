@@ -1,7 +1,9 @@
-"""Dataset loading, cleaning, feature engineering, and arrival-profile extraction."""
+"""Real Dhaka 2026 spatiotemporal dataset and LibSignal intersection arrival loaders."""
 
 from __future__ import annotations
 
+import gzip
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,11 +11,11 @@ import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DATASET_PATH = PROJECT_ROOT / "data" / "raw" / "Metro_Interstate_Traffic_Volume.csv.gz"
+DHAKA_DIR = PROJECT_ROOT / "data" / "raw" / "dhaka_2026"
+LIBSIGNAL_DIR = PROJECT_ROOT / "data" / "raw" / "libsignal"
 
-BINARY_THRESHOLD = 3400
-LOW_MEDIUM_THRESHOLD = 2200
-MEDIUM_HIGH_THRESHOLD = 4600
+MCI_LOW_MED = 1.08
+MCI_MED_HIGH = 1.62
 
 REAL_FEATURE_COLUMNS = [
     "hour",
@@ -21,15 +23,52 @@ REAL_FEATURE_COLUMNS = [
     "hour_cos",
     "day_of_week",
     "is_weekend",
-    "is_holiday",
-    "temp_c",
-    "rain_1h",
-    "snow_1h",
-    "clouds_all",
-    "is_wet",
+    "rain_mmh",
+    "is_rainy",
+    "education_km2",
+    "market_km2",
+    "busstop_km2",
+    "building_km2",
+    "intersection_km2",
+    "road_rank",
+    "dist_centre_km",
+    "len_m",
+    "betweenness",
+    "ov_office_km2",
+    "ov_retail_km2",
 ]
 
-BOUNDARY_2D_FEATURES = ["hour", "day_of_week"]
+# Static exogenous corridor attributes (excludes target-derived columns like peak_mci/severe_pct).
+CORRIDOR_FEATURE_COLUMNS = [
+    "education_km2",
+    "market_km2",
+    "busstop_km2",
+    "building_km2",
+    "intersection_km2",
+    "road_rank",
+    "dist_centre_km",
+    "len_m",
+    "betweenness",
+    "ov_office_km2",
+    "ov_retail_km2",
+]
+
+# Exact CityFlow / SUMO entry-road -> [North, South, East, West] approach index mapping.
+ENTRY_ROAD_MAP: dict[str, dict[str, int]] = {
+    "hangzhou_07h": {"road_1_2_3": 0, "road_1_0_1": 1, "road_2_1_2": 2, "road_0_1_0": 3},
+    "hangzhou_08h": {"road_1_2_3": 0, "road_1_0_1": 1, "road_2_1_2": 2, "road_0_1_0": 3},
+    "hangzhou_10h": {"road_1_2_3": 0, "road_1_0_1": 1, "road_2_1_2": 2, "road_0_1_0": 3},
+    # Cologne 1 has 4 major approaches plus a minor slip road (130165204) merged into West.
+    "cologne1": {
+        "28198821#3": 0,
+        "-32038056#3": 1,
+        "23429231#1": 2,
+        "27115123#2": 3,
+        "130165204": 3,
+    },
+}
+
+LIBSIGNAL_SCENARIOS = ("hangzhou_07h", "hangzhou_08h", "hangzhou_10h", "cologne1")
 
 
 @dataclass(frozen=True)
@@ -46,46 +85,77 @@ class DatasetSplit:
     std: np.ndarray
 
 
-def load_raw_traffic(path: Path = DEFAULT_DATASET_PATH) -> pd.DataFrame:
-    """Load the raw UCI 492 Metro Interstate Traffic Volume CSV (gzipped or plain)."""
+def load_dhaka_metadata(dhaka_dir: Path = DHAKA_DIR) -> pd.DataFrame:
+    """Load the 81 Dhaka corridor urban land-use and OpenStreetMap attributes."""
+    path = dhaka_dir / "dhaka_analysis_table_v4.csv"
     if not path.exists():
-        raise FileNotFoundError(
-            f"Dataset not found at {path}. See data/README.md for the UCI 492 download URL."
-        )
-    return pd.read_csv(path, keep_default_na=False)
+        raise FileNotFoundError(f"Missing Dhaka metadata at {path}")
+    return pd.read_csv(path)
 
 
-def clean_traffic(df: pd.DataFrame) -> pd.DataFrame:
-    """Deduplicate timestamps, drop sensor glitches, and engineer traffic features."""
-    cleaned = df.copy()
-    cleaned["date_time"] = pd.to_datetime(cleaned["date_time"])
-    cleaned = cleaned.sort_values("date_time").drop_duplicates(subset=["date_time"], keep="first")
+def load_dhaka_hourly_profiles(dhaka_dir: Path = DHAKA_DIR) -> dict[str, list[float]]:
+    """Load empirical 24-hour workday congestion curves for all 81 Dhaka corridors."""
+    df = pd.read_csv(dhaka_dir / "workday_hourly_profile.csv")
+    return {col: df[col].astype(float).tolist() for col in df.columns if col != "hour"}
 
-    # Drop physically impossible sensor glitches observed in UCI 492 (0 K temp, 9831 mm rain).
-    valid_mask = (cleaned["temp"] >= 200.0) & (cleaned["rain_1h"] <= 100.0)
-    cleaned = cleaned.loc[valid_mask].reset_index(drop=True)
 
-    cleaned["temp_c"] = cleaned["temp"] - 273.15
-    cleaned["hour"] = cleaned["date_time"].dt.hour.astype(int)
-    cleaned["day_of_week"] = cleaned["date_time"].dt.dayofweek.astype(int)
-    cleaned["month"] = cleaned["date_time"].dt.month.astype(int)
-    cleaned["is_weekend"] = (cleaned["day_of_week"] >= 5).astype(int)
-    cleaned["is_holiday"] = (cleaned["holiday"].astype(str) != "None").astype(int)
-    cleaned["is_wet"] = (
-        (cleaned["rain_1h"] > 0)
-        | (cleaned["snow_1h"] > 0)
-        | cleaned["weather_main"].isin(["Rain", "Snow", "Drizzle", "Thunderstorm"])
-    ).astype(int)
-    cleaned["hour_sin"] = np.sin(2.0 * np.pi * cleaned["hour"] / 24.0)
-    cleaned["hour_cos"] = np.cos(2.0 * np.pi * cleaned["hour"] / 24.0)
+def load_dhaka_panel(
+    dhaka_dir: Path = DHAKA_DIR, max_samples: int | None = 30000, seed: int = 42
+) -> pd.DataFrame:
+    """Load long-format Dhaka 2026 spatiotemporal records joined with land-use and NASA rain."""
+    cls_df = pd.read_csv(dhaka_dir / "traffic_class_2026.csv.gz")
+    mci_df = pd.read_csv(dhaka_dir / "traffic_mci_2026.csv.gz")
+    rain_df = pd.read_csv(dhaka_dir / "imerg_dhaka_30min.csv")
+    meta_df = load_dhaka_metadata(dhaka_dir)
 
-    cleaned["congestion_binary"] = (cleaned["traffic_volume"] >= BINARY_THRESHOLD).astype(int)
-    cleaned["congestion_level"] = np.where(
-        cleaned["traffic_volume"] < LOW_MEDIUM_THRESHOLD,
+    corridors = [c for c in cls_df.columns if c not in ("timestamp", "time", "day")]
+    ts = pd.to_datetime(cls_df["timestamp"], format="%Y%m%d_%H%M%S")
+    rain_df["time_local"] = pd.to_datetime(rain_df["time_local"])
+    rain_map = dict(zip(rain_df["time_local"], rain_df["rain_mmh"].astype(float), strict=True))
+
+    ts_30min = ts.dt.floor("30min")
+    rain_vals = ts_30min.map(rain_map).fillna(0.0).to_numpy(dtype=np.float64)
+    hours = ts.dt.hour.to_numpy(dtype=np.int64)
+    dows = ts.dt.dayofweek.to_numpy(dtype=np.int64)
+    # Bangladesh weekend is Friday (4) and Saturday (5).
+    weekends = np.isin(dows, (4, 5)).astype(np.int64)
+
+    cls_mat = cls_df[corridors].to_numpy(dtype=np.float64)
+    mci_mat = mci_df[corridors].to_numpy(dtype=np.float64)
+    valid_pairs = np.argwhere(~np.isnan(cls_mat) & ~np.isnan(mci_mat))
+
+    if max_samples is not None and max_samples < len(valid_pairs):
+        rng = np.random.default_rng(seed)
+        chosen = rng.choice(len(valid_pairs), size=max_samples, replace=False)
+        valid_pairs = valid_pairs[chosen]
+
+    row_idx = valid_pairs[:, 0]
+    col_idx = valid_pairs[:, 1]
+
+    meta_indexed = meta_df.set_index("location").loc[corridors]
+    meta_mat = meta_indexed[CORRIDOR_FEATURE_COLUMNS].to_numpy(dtype=np.float64)
+    selected_meta = meta_mat[col_idx]
+
+    panel = pd.DataFrame(selected_meta, columns=CORRIDOR_FEATURE_COLUMNS)
+    panel["location"] = np.asarray(corridors)[col_idx]
+    panel["date_time"] = ts.to_numpy()[row_idx]
+    panel["hour"] = hours[row_idx]
+    panel["hour_sin"] = np.sin(2.0 * np.pi * panel["hour"] / 24.0)
+    panel["hour_cos"] = np.cos(2.0 * np.pi * panel["hour"] / 24.0)
+    panel["day_of_week"] = dows[row_idx]
+    panel["is_weekend"] = weekends[row_idx]
+    panel["rain_mmh"] = rain_vals[row_idx]
+    panel["is_rainy"] = (panel["rain_mmh"] > 0.0).astype(int)
+    panel["traffic_class"] = cls_mat[row_idx, col_idx].astype(int)
+    panel["mci"] = mci_mat[row_idx, col_idx].astype(np.float64)
+
+    panel["congestion_binary"] = (panel["traffic_class"] >= 2).astype(int)
+    panel["congestion_level"] = np.where(
+        panel["mci"] < MCI_LOW_MED,
         0,
-        np.where(cleaned["traffic_volume"] < MEDIUM_HIGH_THRESHOLD, 1, 2),
+        np.where(panel["mci"] < MCI_MED_HIGH, 1, 2),
     ).astype(int)
-    return cleaned
+    return panel
 
 
 def stratified_split_indices(
@@ -120,7 +190,7 @@ def prepare_supervised_dataset(
     max_samples: int | None = None,
     seed: int = 42,
 ) -> DatasetSplit:
-    """Build a leakage-free standardized split for supervised congestion classification."""
+    """Build a leakage-free standardized split for Dhaka congestion classification."""
     if task == "binary":
         target_col = "congestion_binary"
         class_names = ("Free-Flow", "Congested")
@@ -165,28 +235,31 @@ def prepare_supervised_dataset(
     )
 
 
-def compute_hourly_arrival_profiles(df: pd.DataFrame) -> dict[str, np.ndarray]:
-    """Extract normalized 24-hour empirical demand curves from cleaned UCI 492 data."""
-    weekday_dry = df[(df["is_weekend"] == 0) & (df["is_wet"] == 0)]
-    weekday_wet = df[(df["is_weekend"] == 0) & (df["is_wet"] == 1)]
-    weekend = df[df["is_weekend"] == 1]
+def load_libsignal_arrivals(
+    scenario: str, bin_seconds: int = 15, horizon_seconds: int = 3600
+) -> np.ndarray:
+    """Convert real LibSignal vehicle arrival timestamps into shape (T, 4) [N, S, E, W] counts."""
+    if scenario not in ENTRY_ROAD_MAP:
+        raise ValueError(f"Unknown LibSignal scenario '{scenario}'. Expected {LIBSIGNAL_SCENARIOS}")
+    path = LIBSIGNAL_DIR / f"{scenario}.json.gz"
+    if not path.exists():
+        raise FileNotFoundError(f"Missing LibSignal flow file at {path}")
 
-    def hourly_curve(sub: pd.DataFrame, fallback: pd.DataFrame) -> np.ndarray:
-        source = sub if len(sub) > 100 else fallback
-        means = source.groupby("hour")["traffic_volume"].mean().reindex(range(24)).ffill().bfill()
-        return means.to_numpy(dtype=np.float64)
+    n_steps = horizon_seconds // bin_seconds
+    arrivals = np.zeros((n_steps, 4), dtype=np.int64)
+    road_map = ENTRY_ROAD_MAP[scenario]
 
-    wd_dry = hourly_curve(weekday_dry, df)
-    wd_wet = hourly_curve(weekday_wet, weekday_dry)
-    wknd = hourly_curve(weekend, df)
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        records = json.load(fh)
 
-    global_peak = float(max(wd_dry.max(), wd_wet.max(), wknd.max(), 1.0))
-    return {
-        "weekday_normal": wd_dry / global_peak,
-        "weekday_rush": np.clip((wd_dry / global_peak) * 1.18, 0.05, 1.0),
-        "rainy_rush": np.clip((wd_wet / global_peak) * 1.22, 0.05, 1.0),
-        "weekend": wknd / global_peak,
-    }
+    for rec in records:
+        start_t = int(rec["startTime"])
+        if 0 <= start_t < horizon_seconds:
+            entry_road = rec["route"][0]
+            lane_idx = road_map[entry_road]
+            arrivals[start_t // bin_seconds, lane_idx] += 1
+
+    return arrivals
 
 
 def make_synthetic_2d(
@@ -196,9 +269,8 @@ def make_synthetic_2d(
     rng = np.random.default_rng(seed)
     if kind == "linear":
         X = rng.normal(0.0, 1.0, size=(n_samples, 2))
-        y = ((X[:, 0] + 0.8 * X[:, 1]) > 0.0).astype(np.int64)
-        # Push points slightly away from the margin so the classes are cleanly separable.
         margin = X[:, 0] + 0.8 * X[:, 1]
+        y = (margin > 0.0).astype(np.int64)
         X[:, 0] += np.where(margin > 0, 0.45, -0.45)
         X[:, 1] += np.where(margin > 0, 0.35, -0.35)
     elif kind == "xor":

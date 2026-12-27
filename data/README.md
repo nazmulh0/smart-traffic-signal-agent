@@ -1,32 +1,50 @@
 # Dataset Documentation
 
-## Primary Real-World Dataset
-- **Name:** Metro Interstate Traffic Volume (UCI ML Repository ID `492`)
-- **File:** `data/raw/Metro_Interstate_Traffic_Volume.csv.gz` (396 KB, gzipped CSV)
-- **Source:** https://archive.ics.uci.edu/ml/machine-learning-databases/00492/Metro_Interstate_Traffic_Volume.csv.gz
-- **DOI:** https://doi.org/10.24432/C5X60B
-- **License:** Creative Commons Attribution 4.0 International (CC BY 4.0)
-- **Citation:** Hogue, J. (2019). *Metro Interstate Traffic Volume* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5X60B
+This project combines **two real-world, open, citable datasets** (`~1.08 MB` total compressed) so both parts of **Experiment 7** run on authentic traffic data instead of toy synthetic curves.
 
-## Raw Schema (48,204 rows, Oct 2012 – Sep 2018)
-| Column | Type | Description |
-| :--- | :--- | :--- |
-| `holiday` | categorical | US national/regional holiday name or `"None"` |
-| `temp` | float | Ambient temperature in Kelvin |
-| `rain_1h` | float | Rain amount in mm over the past hour |
-| `snow_1h` | float | Snow amount in mm over the past hour |
-| `clouds_all` | int | Cloud cover percentage (0–100) |
-| `weather_main` | categorical | Short weather category (`Clear`, `Clouds`, `Rain`, `Snow`, etc.) |
-| `weather_description` | text | Detailed weather description |
-| `date_time` | timestamp | Hourly measurement timestamp (CST) |
-| `traffic_volume` | int | Hourly westbound I-94 vehicle count at ATR station 301 |
+---
 
-## Observed Raw Data Issues & Cleaning (`src/data.py`)
-1. **Duplicate timestamps:** 48,204 rows represent 40,575 unique hours (multiple weather descriptions per hour). Deduplicated by `date_time` (`keep="first"`).
-2. **Temperature glitches:** 10 rows record `temp == 0.0 K` (`-273.15 °C`); removed via `temp >= 200.0`.
-3. **Rainfall glitch:** 1 row records `rain_1h == 9831.3 mm`; removed via `rain_1h <= 100.0`.
-4. **String `"None"` in `holiday`:** Loaded with `keep_default_na=False` so `"None"` is never coerced unpredictably to `NaN`.
+## 1. Supervised Learning & Corridor Profiles — **Dhaka City Traffic 2026**
+- **Title:** *Land Use and Hourly Traffic Congestion on Major Roads in Dhaka City: data and code*
+- **Author:** Md Sabbir Islam (2026) — raw traffic records from Tabassum (2026)
+- **DOI:** https://doi.org/10.5281/zenodo.25203661 (published 2026-12-14)
+- **License:** Creative Commons Attribution 4.0 International (`CC BY 4.0`)
+- **Files stored under `data/raw/dhaka_2026/`:**
+  - `traffic_class_2026.csv.gz` (`135 KB`) — `8,640` 10-min timestamps × `81` real Dhaka corridors (Apr 7 – Jun 6, 2026), Google traffic classes `1` (Free-Flow) to `4` (Severe). `327` missing cells dropped during loading → **`699,513`** valid observations.
+  - `traffic_mci_2026.csv.gz` (`746 KB`) — `8,640 × 81` continuous Google Mobility Congestion Index (`1.0` – `4.0`).
+  - `dhaka_analysis_table_v4.csv` (`29 KB`) — `81` corridors × `25` land-use & OpenStreetMap network attributes (`0` nulls on all used exogenous columns).
+  - `workday_hourly_profile.csv` (`35 KB`) — empirical 24-hour workday congestion curves per corridor.
+  - `imerg_dhaka_30min.csv` (`79 KB`) — `2,926` real **NASA GPM IMERG** 30-min rainfall rows (`mm/h`) joined by `floor("30min")` timestamp.
 
-## How This Dataset Is Used (Honest Provenance)
-1. **Supervised Learning (Experiment 7):** Real hourly records are labeled into binary (`Congested >= 3,400` vs `Free-Flow < 3,400`) and 3-class (`Low < 2,200`, `Medium 2,200–4,599`, `High >= 4,600`) congestion targets to benchmark our from-scratch **Decision Tree**, **Perceptron**, and **MLP (Backpropagation)** models. Because traffic peaks bimodally (morning & evening rush hours), the feature space is genuinely nonlinear.
-2. **Q-Learning Intersection Calibration:** This dataset measures highway volume rather than per-lane 4-way Dhaka loop detectors. We extract its **real empirical 24-hour weekday/weekend/wet-weather demand curves** and scale them to realistic per-step vehicle arrival probabilities inside the simulated 4-way urban intersection (`src/rl/env.py`).
+### Exogenous Features Used (18 features — zero target leakage)
+Target-derived aggregates in `dhaka_analysis_table_v4.csv` (such as `peak_mci`, `peak_excess`, `severe_pct`) are **excluded** from supervised inputs. Used features:
+- Temporal (Bangladesh weekend = **Friday & Saturday**): `hour`, `hour_sin`, `hour_cos`, `day_of_week`, `is_weekend`
+- Weather (NASA GPM IMERG): `rain_mmh`, `is_rainy`
+- Land use & road network: `education_km2`, `market_km2`, `busstop_km2`, `building_km2`, `intersection_km2`, `road_rank`, `dist_centre_km`, `len_m`, `betweenness`, `ov_office_km2`, `ov_retail_km2`
+
+### Supervised Targets
+- **Binary (`Free-Flow` vs `Congested`):** official Google class `1` → `0`, `2/3/4` → `1` (`61.7%` / `38.3%`).
+- **3-Class (`Low` / `Medium` / `High`):** continuous Google `MCI` tertiles (`< 1.08`, `1.08–1.619`, `>= 1.62`) for a balanced ~33/33/33 benchmark.
+
+---
+
+## 2. Q-Learning 4-Way Intersection RL — **`LibSignal` Real Camera/Detector Flows**
+- **Repository:** https://github.com/DaRL-LibSignal/LibSignal (standard AAAI/NeurIPS/IJCAI traffic signal RL benchmark)
+- **Files stored under `data/raw/libsignal/` (`54 KB` total):**
+  - `hangzhou_07h.json.gz` — `1,848` real vehicles (07:00–08:00 AM, `hangzhou_1x1_bc-tyc_18041607_1h`)
+  - `hangzhou_08h.json.gz` — `2,231` real vehicles (08:00–09:00 AM peak rush, `hangzhou_1x1_bc-tyc_18041608_1h`)
+  - `hangzhou_10h.json.gz` — `2,021` real vehicles (10:00–11:00 AM, `hangzhou_1x1_bc-tyc_18041610_1h`)
+  - `cologne1.json.gz` — `2,011` real vehicles (Cologne 1-intersection benchmark, SUMO/RESCO)
+
+### Approach Mapping (`[North, South, East, West]`)
+- **Hangzhou `1×1`** (4 orthogonal CityFlow grid entries):
+  - `road_1_2_3` → North, `road_1_0_1` → South, `road_2_1_2` → East, `road_0_1_0` → West
+- **Cologne 1** (4 major arms + 1 minor slip road):
+  - `28198821#3` → North (`438`), `-32038056#3` → South (`572`), `23429231#1` → East (`688`), `27115123#2` + `130165204` → West (`204 + 109 = 313`)
+
+Each 1-hour real stream (`0–3599s`) is binned into **`240` ticks of `15` seconds**, giving exact observed `(240, 4)` vehicle arrival counts.
+
+### Honest Scope Note
+- **Dhaka 2026** provides real congestion classes, urban land-use, and NASA rainfall — *not* per-lane vehicle trajectories.
+- **LibSignal** provides real second-by-second per-lane turning vehicle arrivals — *not* Dhaka weather/land-use.
+- Combining both keeps each task grounded in authentic measurements.
