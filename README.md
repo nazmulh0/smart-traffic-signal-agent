@@ -2,7 +2,8 @@
 
 > **CSE 4111 — Artificial Intelligence Lab | Experiment 7: Machine Learning**  
 > **Department of Computer Science and Engineering, NITER (University of Dhaka)**  
-> **Author:** Nazmul Hossain (`CS 2203060`)
+> **Author:** Nazmul Hossain (`CS 2203060`)  
+> **Live Interactive Web App:** [nazmulh0.github.io/smart-traffic-signal-agent](https://nazmulh0.github.io/smart-traffic-signal-agent/)
 
 An intelligent learning agent that controls a simulated **4-way urban traffic intersection** using tabular **Q-Learning** (`State → Action → Reward → New State`), benchmarked against **from-scratch NumPy** implementations of **Decision Tree (CART)**, **Perceptron**, and **Multi-Layer Perceptron (Backpropagation)** — calibrated on the real-world **UCI 492 Metro Interstate Traffic Volume** dataset.
 
