@@ -374,15 +374,6 @@ def _plot_rl_results(agent: QLearningAgent, rl_benchmarks: dict[str, dict[str, A
 
 def main() -> None:
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
-    for old_plot in (
-        "01_hourly_demand_profiles.png",
-        "03_uci_training_and_benchmark.png",
-        "04_q_learning_and_intersection_benchmark.png",
-    ):
-        old_path = PLOTS_DIR / old_plot
-        if old_path.exists():
-            old_path.unlink()
-
     _configure_matplotlib()
 
     print("[1/5] Loading real Dhaka 2026 spatiotemporal dataset...")

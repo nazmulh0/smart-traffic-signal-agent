@@ -141,6 +141,22 @@ def render_intersection_svg(info: StepInfo, title: str, step_idx: int, total_ste
       <line x1="180" y1="238" x2="180" y2="360" stroke="#F8FAFC" stroke-width="2"/>
       <line x1="0" y1="180" x2="122" y2="180" stroke="#F8FAFC" stroke-width="2"/>
       <line x1="238" y1="180" x2="360" y2="180" stroke="#F8FAFC" stroke-width="2"/>
+      <line x1="209" y1="0" x2="209" y2="122" stroke="#F8FAFC" stroke-dasharray="5 5"
+            stroke-opacity="0.45" stroke-width="1.3"/>
+      <line x1="151" y1="238" x2="151" y2="360" stroke="#F8FAFC" stroke-dasharray="5 5"
+            stroke-opacity="0.45" stroke-width="1.3"/>
+      <line x1="238" y1="209" x2="360" y2="209" stroke="#F8FAFC" stroke-dasharray="5 5"
+            stroke-opacity="0.45" stroke-width="1.3"/>
+      <line x1="0" y1="151" x2="122" y2="151" stroke="#F8FAFC" stroke-dasharray="5 5"
+            stroke-opacity="0.45" stroke-width="1.3"/>
+      <text x="224" y="34" text-anchor="middle" font-size="11" fill="#E2E8F0">↓</text>
+      <text x="201" y="34" text-anchor="middle" font-size="11" fill="#E2E8F0">↙</text>
+      <text x="136" y="330" text-anchor="middle" font-size="11" fill="#E2E8F0">↑</text>
+      <text x="159" y="330" text-anchor="middle" font-size="11" fill="#E2E8F0">↗</text>
+      <text x="336" y="229" text-anchor="middle" font-size="11" fill="#E2E8F0">←</text>
+      <text x="336" y="201" text-anchor="middle" font-size="11" fill="#E2E8F0">↖</text>
+      <text x="24" y="140" text-anchor="middle" font-size="11" fill="#E2E8F0">→</text>
+      <text x="24" y="168" text-anchor="middle" font-size="11" fill="#E2E8F0">↘</text>
       <rect x="122" y="122" width="116" height="116" fill="#1E293B"/>
       <circle cx="224" cy="116" r="6" fill="{c_ns_s}"/>
       <circle cx="202" cy="116" r="6" fill="{c_ns_t}"/>
