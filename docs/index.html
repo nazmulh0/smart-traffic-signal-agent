@@ -3,230 +3,261 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Smart Traffic Signal Control Agent — Dhaka 2026 + LibSignal</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <title>Smart Traffic Signal Control</title>
+  <meta name="description" content="4-phase Q-Learning traffic signal controller with Bangladesh left-hand traffic, protected turns, Dhaka 2026 congestion modeling, and from-scratch NumPy ML.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <div class="topbar-inner">
-      <div class="brand">
-        <span class="signal-dot" aria-hidden="true"></span>
-        <div>
-          <h1>Smart Traffic Signal Control Agent</h1>
-          <p class="subtitle">From-scratch NumPy 4-phase Q-Learning (Bangladesh LHT, protected turns), MLP, Decision Tree, and Perceptron</p>
-        </div>
-      </div>
-      <div class="topbar-links">
-        <a class="btn-link" href="https://github.com/nazmulh0/smart-traffic-signal-agent" target="_blank" rel="noopener">GitHub Repo</a>
-        <a class="btn-link subtle" href="https://doi.org/10.5281/zenodo.25203661" target="_blank" rel="noopener">Dhaka 2026 Data</a>
+      <a class="brand" href="#sim">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="live-dot"></span>
+        </span>
+        <span class="brand-name">Traffic Signal Control</span>
+      </a>
+
+      <nav class="seg-nav" role="tablist" aria-label="Dashboard sections">
+        <button class="seg-btn active" role="tab" aria-selected="true" data-tab="sim">Simulator</button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="boundary">Boundaries</button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="dhaka">Dhaka 2026</button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="qtable">Results</button>
+      </nav>
+
+      <div class="topbar-links hide-sm">
+        <a class="nav-link" href="https://doi.org/10.5281/zenodo.25203661" target="_blank" rel="noopener">Dataset</a>
+        <a class="btn-pill-dark" href="https://github.com/nazmulh0/smart-traffic-signal-agent" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
-    <nav class="tabbar" role="tablist" aria-label="Dashboard sections">
-      <button class="tab active" role="tab" aria-selected="true" data-tab="sim">Live intersection replay</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="boundary">Linear vs nonlinear</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="dhaka">Dhaka 2026 benchmarks</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="qtable">Q-Table and results</button>
-    </nav>
   </header>
 
   <main class="container">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="status-line">
+          <span class="live-dot"></span>
+          <span>Live simulation · Bangladesh LHT · 4 protected phases</span>
+        </div>
+        <h1>Smart Traffic Signal Control</h1>
+        <p class="hero-lede">From-scratch NumPy Q-Learning, MLP, Decision Tree, and Perceptron benchmarked on real LibSignal intersections and 81 Dhaka corridors.</p>
+      </div>
+    </section>
+
     <p id="load-error" class="error-banner" hidden></p>
 
-    <!-- TAB 1: LIVE REAL LIBSIGNAL INTERSECTION REPLAY -->
+    <!-- TAB 1: LIVE INTERSECTION SIMULATOR -->
     <section id="tab-sim" class="panel active" role="tabpanel">
-      <div class="controls-bar">
-        <label class="field">
-          <span>Real intersection stream</span>
-          <select id="sim-scenario">
-            <option value="hangzhou_07h">Hangzhou 07:00 (1,848 veh, 274 turn)</option>
-            <option value="hangzhou_08h" selected>Hangzhou 08:00 (2,231 veh, 333 turn)</option>
-            <option value="hangzhou_10h">Hangzhou 10:00 (2,021 veh, unseen)</option>
-            <option value="cologne1">Cologne 1 (2,011 veh, 1,098 turn)</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Agent A (left)</span>
-          <select id="sim-agent-a">
-            <option value="q_learning" selected>Q-Learning (RL)</option>
-            <option value="mlp">MLP (backpropagation)</option>
-            <option value="decision_tree">Decision tree (CART)</option>
-            <option value="perceptron">Perceptron (linear)</option>
-            <option value="fixed">Fixed 4-phase (5/2/5/2)</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Agent B (right)</span>
-          <select id="sim-agent-b">
-            <option value="fixed" selected>Fixed 4-phase (5/2/5/2)</option>
-            <option value="q_learning">Q-Learning (RL)</option>
-            <option value="mlp">MLP (backpropagation)</option>
-            <option value="decision_tree">Decision tree (CART)</option>
-            <option value="perceptron">Perceptron (linear)</option>
-          </select>
-        </label>
-        <label class="field narrow">
-          <span>Speed</span>
-          <select id="sim-speed">
-            <option value="1">1x</option>
-            <option value="2" selected>2x</option>
-            <option value="4">4x</option>
-          </select>
-        </label>
-        <div class="btn-group">
-          <button id="sim-play" class="btn-primary">Play</button>
-          <button id="sim-reset" class="btn-secondary">Reset</button>
+      <div class="sheet">
+        <div class="controls-row">
+          <label class="field field-wide">
+            <span>Intersection stream</span>
+            <select id="sim-scenario">
+              <option value="hangzhou_07h">Hangzhou 07:00 — 1,848 veh (274 turn)</option>
+              <option value="hangzhou_08h" selected>Hangzhou 08:00 — 2,231 veh (333 turn)</option>
+              <option value="hangzhou_10h">Hangzhou 10:00 — 2,021 veh (unseen)</option>
+              <option value="cologne1">Cologne 1 — 2,011 veh (1,098 turn)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Left intersection</span>
+            <select id="sim-agent-a">
+              <option value="q_learning" selected>Q-Learning (4-phase RL)</option>
+              <option value="mlp">MLP (backpropagation)</option>
+              <option value="decision_tree">Decision tree (CART)</option>
+              <option value="perceptron">Perceptron (linear)</option>
+              <option value="fixed">Fixed 4-phase (5/2/5/2)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Right intersection</span>
+            <select id="sim-agent-b">
+              <option value="fixed" selected>Fixed 4-phase (5/2/5/2)</option>
+              <option value="q_learning">Q-Learning (4-phase RL)</option>
+              <option value="mlp">MLP (backpropagation)</option>
+              <option value="decision_tree">Decision tree (CART)</option>
+              <option value="perceptron">Perceptron (linear)</option>
+            </select>
+          </label>
+          <label class="field field-narrow">
+            <span>Speed</span>
+            <select id="sim-speed">
+              <option value="1">1×</option>
+              <option value="2" selected>2×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+          <div class="btn-group">
+            <button id="sim-play" class="btn-accent">Play</button>
+            <button id="sim-reset" class="btn-ghost">Reset</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi-cell">
+            <span class="kpi-label">Left avg wait</span>
+            <span class="kpi-value" id="m-wait-a">—</span>
+            <span class="kpi-note" id="m-wait-delta">Exact observed arrivals</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Right avg wait</span>
+            <span class="kpi-value" id="m-wait-b">—</span>
+            <span class="kpi-note">15s steps per vehicle</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Peak total queue</span>
+            <span class="kpi-value" id="m-peak">—</span>
+            <span class="kpi-note">Left vs right</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Vehicles served</span>
+            <span class="kpi-value" id="m-served">—</span>
+            <span class="kpi-note" id="m-switches">Overflow / switches</span>
+          </div>
         </div>
       </div>
 
-      <div class="metrics-strip">
-        <div class="metric-item">
-          <span class="metric-label">Agent A wait time</span>
-          <span class="metric-value" id="m-wait-a">--</span>
-          <span class="metric-note" id="m-wait-delta">Exact observed arrivals</span>
-        </div>
-        <div class="metric-item">
-          <span class="metric-label">Agent B wait time</span>
-          <span class="metric-value" id="m-wait-b">--</span>
-          <span class="metric-note">15s steps / vehicle</span>
-        </div>
-        <div class="metric-item">
-          <span class="metric-label">Peak total queue</span>
-          <span class="metric-value" id="m-peak">--</span>
-          <span class="metric-note">Agent A vs Agent B</span>
-        </div>
-        <div class="metric-item">
-          <span class="metric-label">Vehicles served</span>
-          <span class="metric-value" id="m-served">--</span>
-          <span class="metric-note" id="m-switches">Overflow / switches: --</span>
-        </div>
-      </div>
-
-      <div class="intersection-grid">
-        <figure class="road-card">
-          <figcaption class="road-header">
-            <span id="label-a" class="road-title">Q-Learning (RL)</span>
-            <span id="badge-a" class="phase-pill">NS green</span>
+      <div class="stage-grid">
+        <figure class="stage-card">
+          <figcaption class="stage-head">
+            <span id="label-a" class="stage-title">Q-Learning (4-phase RL)</span>
+            <span id="badge-a" class="phase-pill">NS-Straight</span>
           </figcaption>
-          <canvas id="canvas-a" width="420" height="420" aria-label="Intersection simulation for Agent A"></canvas>
-          <div class="road-stats" id="stats-a"></div>
+          <div class="canvas-frame">
+            <canvas id="canvas-a" width="420" height="420" aria-label="Intersection simulation for Agent A"></canvas>
+          </div>
+          <div class="stage-meta" id="stats-a"></div>
         </figure>
-        <figure class="road-card">
-          <figcaption class="road-header">
-            <span id="label-b" class="road-title">Fixed timer (6-step)</span>
-            <span id="badge-b" class="phase-pill">NS green</span>
+        <figure class="stage-card">
+          <figcaption class="stage-head">
+            <span id="label-b" class="stage-title">Fixed 4-phase (5/2/5/2)</span>
+            <span id="badge-b" class="phase-pill">NS-Straight</span>
           </figcaption>
-          <canvas id="canvas-b" width="420" height="420" aria-label="Intersection simulation for Agent B"></canvas>
-          <div class="road-stats" id="stats-b"></div>
+          <div class="canvas-frame">
+            <canvas id="canvas-b" width="420" height="420" aria-label="Intersection simulation for Agent B"></canvas>
+          </div>
+          <div class="stage-meta" id="stats-b"></div>
         </figure>
       </div>
 
-      <div class="timeline-card">
-        <div class="timeline-top">
-          <span class="timeline-title">Real 1-hour stream timeline (240 ticks × 15s)</span>
-          <span class="mono" id="sim-clock">Min 22:30 (Tick 91 / 240)</span>
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <div>
+            <h3>Queue timeline</h3>
+            <p class="row-sub">Total waiting vehicles across all 8 lanes over one real hour (240 ticks × 15s)</p>
+          </div>
+          <span class="mono-pill" id="sim-clock">Min 22:30 · 91/240</span>
         </div>
         <input id="sim-scrubber" type="range" min="0" max="239" value="90" aria-label="Simulation tick">
-        <canvas id="chart-queues" width="1100" height="210" aria-label="Total waiting queue chart over 1 hour"></canvas>
-        <div class="chart-legend">
-          <span><i class="swatch" style="background:#0f766e"></i><span id="legend-a">Agent A</span></span>
-          <span><i class="swatch" style="background:#dc2626"></i><span id="legend-b">Agent B</span></span>
-          <span><i class="swatch" style="background:#38bdf8"></i>NS straight</span>
-          <span><i class="swatch" style="background:#fbbf24"></i>EW straight</span>
-          <span><i class="swatch" style="background:#c084fc"></i>Protected turn (LHT)</span>
+        <div class="chart-wrap">
+          <canvas id="chart-queues" width="1040" height="210" aria-label="Total waiting queue chart over 1 hour"></canvas>
+        </div>
+        <div class="legend-row">
+          <span><i class="swatch accent"></i><span id="legend-a">Left</span></span>
+          <span><i class="swatch neutral"></i><span id="legend-b">Right</span></span>
+          <span class="legend-sep"></span>
+          <span><i class="swatch ns"></i>NS straight</span>
+          <span><i class="swatch ew"></i>EW straight</span>
+          <span><i class="swatch turn"></i>Protected turn</span>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: LINEAR VS NONLINEAR LAB -->
+    <!-- TAB 2: LINEAR VS NONLINEAR BOUNDARIES -->
     <section id="tab-boundary" class="panel" role="tabpanel">
-      <div class="section-intro">
-        <h2>Why a single Perceptron fails on nonlinear data</h2>
-        <p>Train a fresh Perceptron, CART Decision Tree, and 2-layer MLP (backpropagation) right in your browser. Adjust noise or hidden units to watch decision boundaries shift.</p>
-      </div>
-      <div class="controls-bar">
-        <label class="field">
-          <span>Geometry</span>
-          <select id="b-kind">
-            <option value="linear">Linearly separable</option>
-            <option value="xor" selected>Nonlinear XOR</option>
-            <option value="circles">Nonlinear concentric circles</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Noise (<span id="b-noise-val">0.14</span>)</span>
-          <input id="b-noise" type="range" min="0.05" max="0.28" step="0.01" value="0.14">
-        </label>
-        <label class="field">
-          <span>MLP hidden units (<span id="b-hidden-val">16</span>)</span>
-          <input id="b-hidden" type="range" min="4" max="24" step="4" value="16">
-        </label>
-        <div class="btn-group">
-          <button id="b-run" class="btn-primary">Retrain</button>
+      <div class="sheet">
+        <div class="controls-row">
+          <div class="controls-title">
+            <h3>Decision boundaries</h3>
+            <p class="row-sub">Live browser training — why a linear Perceptron fails on nonlinear data</p>
+          </div>
+          <label class="field">
+            <span>Geometry</span>
+            <select id="b-kind">
+              <option value="linear">Linearly separable</option>
+              <option value="xor" selected>Nonlinear XOR</option>
+              <option value="circles">Concentric circles</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Noise <strong class="mono" id="b-noise-val">0.14</strong></span>
+            <input id="b-noise" type="range" min="0.05" max="0.28" step="0.01" value="0.14">
+          </label>
+          <label class="field">
+            <span>MLP hidden <strong class="mono" id="b-hidden-val">16</strong></span>
+            <input id="b-hidden" type="range" min="4" max="24" step="4" value="16">
+          </label>
+          <button id="b-run" class="btn-accent">Retrain</button>
+        </div>
+
+        <div class="triple-split">
+          <figure class="split-cell">
+            <figcaption class="cell-head">
+              <span>Perceptron</span>
+              <span class="acc-pill" id="acc-perc">—</span>
+            </figcaption>
+            <canvas id="canvas-b-perc" width="320" height="270"></canvas>
+          </figure>
+          <figure class="split-cell">
+            <figcaption class="cell-head">
+              <span>Decision tree</span>
+              <span class="acc-pill" id="acc-tree">—</span>
+            </figcaption>
+            <canvas id="canvas-b-tree" width="320" height="270"></canvas>
+          </figure>
+          <figure class="split-cell">
+            <figcaption class="cell-head">
+              <span>MLP (backprop)</span>
+              <span class="acc-pill accent" id="acc-mlp">—</span>
+            </figcaption>
+            <canvas id="canvas-b-mlp" width="320" height="270"></canvas>
+          </figure>
         </div>
       </div>
 
-      <div class="boundary-grid">
-        <figure class="surface-box">
-          <figcaption class="box-head">
-            <span>Perceptron (linear)</span>
-            <span class="mono acc-badge" id="acc-perc">--</span>
-          </figcaption>
-          <canvas id="canvas-b-perc" width="320" height="280"></canvas>
-        </figure>
-        <figure class="surface-box">
-          <figcaption class="box-head">
-            <span>Decision tree (CART)</span>
-            <span class="mono acc-badge" id="acc-tree">--</span>
-          </figcaption>
-          <canvas id="canvas-b-tree" width="320" height="280"></canvas>
-        </figure>
-        <figure class="surface-box">
-          <figcaption class="box-head">
-            <span>MLP (backpropagation)</span>
-            <span class="mono acc-badge" id="acc-mlp">--</span>
-          </figcaption>
-          <canvas id="canvas-b-mlp" width="320" height="280"></canvas>
-        </figure>
-      </div>
-
-      <div class="two-col">
-        <div class="surface-box">
-          <div class="box-head"><span>MLP cross-entropy loss per epoch</span></div>
-          <canvas id="chart-mlp-loss" width="520" height="200"></canvas>
+      <div class="sheet two-split">
+        <div class="split-cell">
+          <div class="cell-head"><span>MLP cross-entropy loss</span></div>
+          <canvas id="chart-mlp-loss" width="480" height="190"></canvas>
         </div>
-        <div class="surface-box">
-          <div class="box-head"><span>Perceptron misclassifications per epoch</span></div>
-          <canvas id="chart-perc-err" width="520" height="200"></canvas>
+        <div class="split-cell">
+          <div class="cell-head"><span>Perceptron errors per epoch</span></div>
+          <canvas id="chart-perc-err" width="480" height="190"></canvas>
         </div>
       </div>
 
-      <div class="surface-box">
-        <div class="box-head"><span>Python reference benchmark (from src/train.py)</span></div>
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <h3>Reference benchmark</h3>
+          <span class="row-sub">High-DPI output from src/train.py</span>
+        </div>
         <img class="report-img" src="plots/02_linear_vs_nonlinear_boundaries.png" alt="Linear vs nonlinear decision boundaries">
       </div>
     </section>
 
-    <!-- TAB 3: DHAKA 2026 BENCHMARKS & LIVE CORRIDOR PREDICTOR -->
+    <!-- TAB 3: DHAKA 2026 BENCHMARKS -->
     <section id="tab-dhaka" class="panel" role="tabpanel">
-      <div class="section-intro">
-        <h2>Real 2026 Dhaka City traffic congestion (81 corridors)</h2>
-        <p id="dhaka-caption">699,513 real 10-minute Google traffic observations paired with Overture/OSM land-use features and NASA GPM IMERG satellite rainfall.</p>
+      <div class="sheet">
+        <div class="sheet-top">
+          <h3>Dhaka City congestion, 2026</h3>
+          <p class="row-sub" id="dhaka-caption">81 real corridors paired with Overture/OSM land-use features and NASA GPM IMERG satellite rainfall.</p>
+        </div>
+        <div class="kpi-row" id="dhaka-kpis"></div>
       </div>
 
-      <div class="metrics-strip" id="dhaka-kpis"></div>
-
-      <div class="surface-box">
-        <div class="box-head"><span>Live Dhaka corridor congestion predictor (exact exported NumPy weights, 3-class MCI tiers)</span></div>
-        <div class="predictor-controls four-col">
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <div>
+            <h3>Corridor predictor</h3>
+            <p class="row-sub">Runs the exact exported NumPy weights for 3-class Google MCI congestion tiers</p>
+          </div>
+        </div>
+        <div class="predictor-grid">
           <label class="field">
-            <span>Dhaka corridor (81 real roads)</span>
+            <span>Dhaka corridor</span>
             <select id="p-corridor"></select>
           </label>
           <label class="field">
-            <span>Hour (<span id="p-hour-val">18</span>:00)</span>
+            <span>Hour <strong class="mono" id="p-hour-val">18</strong>:00</span>
             <input id="p-hour" type="range" min="0" max="23" value="18">
           </label>
           <label class="field">
@@ -236,94 +267,98 @@
               <option value="1" selected>Tuesday</option>
               <option value="2">Wednesday</option>
               <option value="3">Thursday</option>
-              <option value="4">Friday (BD weekend)</option>
-              <option value="5">Saturday (BD weekend)</option>
+              <option value="4">Friday (weekend)</option>
+              <option value="5">Saturday (weekend)</option>
               <option value="6">Sunday</option>
             </select>
           </label>
           <label class="field">
-            <span>NASA rainfall (<span id="p-rain-val">0.0</span> mm/h)</span>
+            <span>Rainfall <strong class="mono" id="p-rain-val">0.0</strong> mm/h</span>
             <input id="p-rain" type="range" min="0" max="20" step="0.5" value="0">
           </label>
         </div>
-        <div class="pred-output-grid" id="pred-outputs"></div>
+        <div class="pred-strip" id="pred-outputs"></div>
       </div>
 
-      <div class="two-col">
-        <div class="surface-box">
-          <div class="box-head"><span>Held-out test metrics (15,000 stratified sample)</span></div>
-          <div class="table-wrap">
-            <table id="dhaka-metrics-table"></table>
-          </div>
+      <div class="sheet two-split">
+        <div class="split-cell">
+          <div class="cell-head"><span>Held-out test metrics</span></div>
+          <div class="table-wrap"><table id="dhaka-metrics-table"></table></div>
         </div>
-        <div class="surface-box">
-          <div class="box-head"><span>Decision tree top IF-THEN rules (binary task)</span></div>
+        <div class="split-cell">
+          <div class="cell-head"><span>Decision tree top rules</span></div>
           <pre class="rules-pre" id="tree-rules"></pre>
         </div>
       </div>
 
-      <div class="two-col">
-        <div class="surface-box">
-          <div class="box-head"><span>Real 2026 Dhaka workday congestion curves</span></div>
+      <div class="sheet two-split">
+        <div class="split-cell">
+          <div class="cell-head"><span>Workday congestion curves</span></div>
           <img class="report-img" src="plots/01_dhaka_2026_profiles.png" alt="Real 2026 Dhaka workday congestion curves">
         </div>
-        <div class="surface-box">
-          <div class="box-head"><span>Training curves and test accuracy</span></div>
+        <div class="split-cell">
+          <div class="cell-head"><span>Training curves &amp; accuracy</span></div>
           <img class="report-img" src="plots/03_dhaka_training_and_benchmark.png" alt="Dhaka 2026 training curves and accuracy comparison">
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: Q-TABLE & REAL LIBSIGNAL BENCHMARKS -->
+    <!-- TAB 4: Q-TABLE & BENCHMARKS -->
     <section id="tab-qtable" class="panel" role="tabpanel">
-      <div class="section-intro">
-        <h2>4-phase Q-Learning policy and 8-lane LibSignal evaluation</h2>
-        <p>Trained autonomously across Hangzhou 07:00, Hangzhou 08:00, and Cologne 1 with 96 rank-gap states (current phase, heaviest waiting phase, empty flag, queue gap), then evaluated on exact observed straight and turning arrivals including unseen Hangzhou 10:00.</p>
-      </div>
-
-      <div class="two-col">
-        <div class="surface-box">
-          <div class="box-head">
-            <span>Learned policy matrix (active phase not empty, gap ≥ 7)</span>
-            <span class="mono" id="hm-readout">Hover a cell</span>
+      <div class="sheet">
+        <div class="sheet-top">
+          <h3>4-Phase Q-Learning policy</h3>
+          <p class="row-sub">96 rank-gap states trained across Hangzhou 07:00, Hangzhou 08:00, and Cologne 1 — evaluated on exact real arrivals including unseen Hangzhou 10:00.</p>
+        </div>
+        <div class="two-split flush-top">
+          <div class="split-cell">
+            <div class="cell-head">
+              <span>Active phase not empty (gap ≥ 7)</span>
+              <span class="mono-pill quiet" id="hm-readout">Hover a cell</span>
+            </div>
+            <div id="hm-ns" class="heatmap-wrap"></div>
           </div>
-          <div id="hm-ns" class="heatmap-wrap"></div>
-        </div>
-        <div class="surface-box">
-          <div class="box-head">
-            <span>Learned policy matrix (active phase empty, gap ≥ 7)</span>
-            <span class="mono">Rows = Current, Cols = Heaviest</span>
+          <div class="split-cell">
+            <div class="cell-head">
+              <span>Active phase empty (gap ≥ 7)</span>
+              <span class="row-sub">Rows: current · Cols: heaviest</span>
+            </div>
+            <div id="hm-ew" class="heatmap-wrap"></div>
           </div>
-          <div id="hm-ew" class="heatmap-wrap"></div>
         </div>
       </div>
 
-      <div class="surface-box">
-        <div class="box-head"><span>Exact 8-lane protected-turn benchmark (avg wait in 15s steps/veh, lower is better)</span></div>
-        <div class="table-wrap">
-          <table id="rl-bench-table"></table>
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <div>
+            <h3>8-lane protected-turn benchmark</h3>
+            <p class="row-sub">Average wait time in 15s steps per vehicle — lower is better</p>
+          </div>
+          <span class="mono-pill quiet" id="clone-summary"></span>
         </div>
+        <div class="table-wrap"><table id="rl-bench-table"></table></div>
       </div>
 
-      <div class="surface-box">
-        <div class="box-head"><span>Reward convergence and scenario plot</span></div>
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <h3>Convergence &amp; scenario comparison</h3>
+          <span class="row-sub">Generated by src/train.py</span>
+        </div>
         <img class="report-img" src="plots/04_q_learning_and_libsignal_benchmark.png" alt="4-phase Q-Learning reward convergence, policy matrix, and real LibSignal benchmark">
       </div>
 
-      <div class="surface-box">
-        <div class="box-head">
-          <span>Full 96-state learned Q-table</span>
-          <span class="mono" id="clone-summary"></span>
+      <div class="sheet sheet-pad">
+        <div class="row-head">
+          <h3>96-state learned Q-table</h3>
+          <span class="row-sub">Exact tabular policy deployed to the simulator</span>
         </div>
-        <div class="table-wrap scroll-y">
-          <table id="qtable-raw"></table>
-        </div>
+        <div class="table-wrap scroll-y"><table id="qtable-raw"></table></div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <p>From-scratch NumPy Perceptron, CART Decision Tree, MLP (Backpropagation), and tabular Q-Learning. Real data: Dhaka 2026 (Zenodo 10.5281/zenodo.25203661, CC BY 4.0) and LibSignal.</p>
+    <p>From-scratch NumPy Perceptron, CART Decision Tree, MLP (Backpropagation), and Q-Learning. Real datasets: Dhaka 2026 (Zenodo 10.5281/zenodo.25203661, CC BY 4.0) and LibSignal.</p>
   </footer>
 
   <script src="app.js"></script>

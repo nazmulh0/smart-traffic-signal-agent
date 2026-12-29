@@ -237,16 +237,27 @@ function quadPoint(p0, p1, p2, t) {
   ];
 }
 
-function drawIntersection(canvas, cur, prev, t) {
+function setupHiDPI(canvas, logicalW, logicalH) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== logicalW * dpr || canvas.height !== logicalH * dpr) {
+    canvas.width = logicalW * dpr;
+    canvas.height = logicalH * dpr;
+  }
   const ctx = canvas.getContext("2d");
-  const w = canvas.width;
-  const h = canvas.height;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+function drawIntersection(canvas, cur, prev, t) {
+  const w = 420;
+  const h = 420;
+  const ctx = setupHiDPI(canvas, w, h);
   ctx.clearRect(0, 0, w, h);
 
-  // Surrounding blocks
-  ctx.fillStyle = "#e8edf2";
+  // Calm Apple cool-grey surroundings with soft recessed blocks
+  ctx.fillStyle = "#eceef2";
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#dce3eb";
+  ctx.fillStyle = "#e1e4ea";
   for (const [bx, by, bw, bh] of [
     [14, 14, 114, 114],
     [292, 14, 114, 114],
@@ -254,20 +265,20 @@ function drawIntersection(canvas, cur, prev, t) {
     [292, 292, 114, 114],
   ]) {
     ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 12);
+    ctx.roundRect(bx, by, bw, bh, 16);
     ctx.fill();
   }
 
-  // Asphalt roads (center 210, road width 136 -> [142, 278])
-  ctx.fillStyle = "#25303b";
+  // Deep graphite asphalt roadway (center 210, width 136 -> [142, 278])
+  ctx.fillStyle = "#2c2c2e";
   ctx.fillRect(142, 0, 136, h);
   ctx.fillRect(0, 142, w, 136);
-  ctx.fillStyle = "#1c252e";
+  ctx.fillStyle = "#1c1c1e";
   ctx.fillRect(142, 142, 136, 136);
 
   // Solid center medians separating opposing LHT directions
-  ctx.strokeStyle = "#f8fafc";
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "rgba(255,255,255,0.82)";
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(210, 0); ctx.lineTo(210, 132);
   ctx.moveTo(210, 288); ctx.lineTo(210, h);
@@ -275,61 +286,79 @@ function drawIntersection(canvas, cur, prev, t) {
   ctx.moveTo(288, 210); ctx.lineTo(w, 210);
   ctx.stroke();
 
-  // Dashed lane dividers between Straight (outer left) and Protected Turn (inner)
-  ctx.strokeStyle = "rgba(248,250,252,0.48)";
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([7, 7]);
+  // Subtle dashed lane dividers between Straight (outer left) and Protected Turn (inner)
+  ctx.strokeStyle = "rgba(255,255,255,0.34)";
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([6, 7]);
   ctx.beginPath();
-  ctx.moveTo(244, 0); ctx.lineTo(244, 132); // N->S left side
-  ctx.moveTo(176, 288); ctx.lineTo(176, h); // S->N left side
-  ctx.moveTo(288, 244); ctx.lineTo(w, 244); // E->W left side
-  ctx.moveTo(0, 176); ctx.lineTo(132, 176); // W->E left side
+  ctx.moveTo(244, 0); ctx.lineTo(244, 132);
+  ctx.moveTo(176, 288); ctx.lineTo(176, h);
+  ctx.moveTo(288, 244); ctx.lineTo(w, 244);
+  ctx.moveTo(0, 176); ctx.lineTo(132, 176);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Painted LHT directional glyphs
-  ctx.fillStyle = "rgba(248,250,252,0.42)";
-  ctx.font = "700 13px sans-serif";
+  // Minimal painted LHT directional glyphs
+  ctx.fillStyle = "rgba(255,255,255,0.38)";
+  ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText("↓", 261, 32); ctx.fillText("↙", 227, 32);
-  ctx.fillText("↑", 159, 396); ctx.fillText("↗", 193, 396);
+  ctx.fillText("↓", 261, 30); ctx.fillText("↙", 227, 30);
+  ctx.fillText("↑", 159, 398); ctx.fillText("↗", 193, 398);
   ctx.fillText("←", 394, 265); ctx.fillText("↖", 394, 232);
   ctx.fillText("→", 26, 163); ctx.fillText("↘", 26, 196);
 
-  // Stop-line zebra ticks
-  ctx.fillStyle = "rgba(248,250,252,0.68)";
+  // Stop-line crosswalk ticks
+  ctx.fillStyle = "rgba(255,255,255,0.62)";
   for (let i = 0; i < 6; i += 1) {
-    ctx.fillRect(150 + i * 21, 133, 12, 7);
-    ctx.fillRect(150 + i * 21, 280, 12, 7);
-    ctx.fillRect(133, 150 + i * 21, 7, 12);
-    ctx.fillRect(280, 150 + i * 21, 7, 12);
+    ctx.fillRect(150 + i * 21, 133, 12, 6);
+    ctx.fillRect(150 + i * 21, 281, 12, 6);
+    ctx.fillRect(133, 150 + i * 21, 6, 12);
+    ctx.fillRect(281, 150 + i * 21, 6, 12);
   }
 
-  // Signal lamps for all 4 protected phases
+  // Signal lamps with soft optical halo when active
   const p = cur.phase;
-  const lamp = (x, y, on, color) => {
-    ctx.fillStyle = on ? (cur.switched && t < 0.45 ? "#f59e0b" : color) : "#dc2626";
+  const lamp = (x, y, on, color, glow) => {
+    const activeColor = cur.switched && t < 0.45 ? "#ff9f0a" : color;
+    if (on) {
+      const grad = ctx.createRadialGradient(x, y, 2, x, y, 14);
+      grad.addColorStop(0, cur.switched && t < 0.45 ? "rgba(255,159,10,0.42)" : glow);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = on ? activeColor : "#ff453a";
     ctx.beginPath();
-    ctx.arc(x, y, 6.2, 0, Math.PI * 2);
+    ctx.arc(x, y, 5.6, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#1c1c1e";
+    ctx.lineWidth = 1.8;
     ctx.stroke();
   };
-  lamp(261, 137, p === 0, "#16a34a"); // N-Straight
-  lamp(227, 137, p === 1, "#f59e0b"); // N-Turn
-  lamp(159, 283, p === 0, "#16a34a"); // S-Straight
-  lamp(193, 283, p === 1, "#f59e0b"); // S-Turn
-  lamp(283, 261, p === 2, "#16a34a"); // E-Straight
-  lamp(283, 227, p === 3, "#f59e0b"); // E-Turn
-  lamp(137, 159, p === 2, "#16a34a"); // W-Straight
-  lamp(137, 193, p === 3, "#f59e0b"); // W-Turn
+  lamp(261, 136, p === 0, "#30d158", "rgba(48,209,88,0.42)");
+  lamp(227, 136, p === 1, "#ff9f0a", "rgba(255,159,10,0.42)");
+  lamp(159, 284, p === 0, "#30d158", "rgba(48,209,88,0.42)");
+  lamp(193, 284, p === 1, "#ff9f0a", "rgba(255,159,10,0.42)");
+  lamp(284, 261, p === 2, "#30d158", "rgba(48,209,88,0.42)");
+  lamp(284, 227, p === 3, "#ff9f0a", "rgba(255,159,10,0.42)");
+  lamp(136, 159, p === 2, "#30d158", "rgba(48,209,88,0.42)");
+  lamp(136, 193, p === 3, "#ff9f0a", "rgba(255,159,10,0.42)");
 
-  // Draw waiting vehicle queues (scaled cleanly to max 7 icons per lane)
+  // Sleek rounded vehicle icons with subtle shadow & windshield accent
   const drawCar = (x, y, cw, ch, color) => {
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath();
+    ctx.roundRect(x + 0.5, y + 1.2, cw, ch, 3);
+    ctx.fill();
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.roundRect(x, y, cw, ch, 2.5);
+    ctx.roundRect(x, y, cw, ch, 3);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.42)";
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 1.5, Math.max(2, cw - 4), Math.max(2, ch * 0.28), 1.5);
     ctx.fill();
   };
   const lerpQ = (idx) => {
@@ -338,55 +367,58 @@ function drawIntersection(canvas, cur, prev, t) {
   };
   const icons = (q) => Math.min(7, Math.ceil(q / 3));
 
-  for (let i = 0; i < icons(lerpQ(0)); i += 1) drawCar(254, 118 - i * 13, 14, 9, "#38bdf8");
-  for (let i = 0; i < icons(lerpQ(1)); i += 1) drawCar(220, 118 - i * 13, 14, 9, "#c084fc");
-  for (let i = 0; i < icons(lerpQ(2)); i += 1) drawCar(152, 294 + i * 13, 14, 9, "#38bdf8");
-  for (let i = 0; i < icons(lerpQ(3)); i += 1) drawCar(186, 294 + i * 13, 14, 9, "#c084fc");
-  for (let i = 0; i < icons(lerpQ(4)); i += 1) drawCar(294 + i * 13, 254, 9, 14, "#fbbf24");
-  for (let i = 0; i < icons(lerpQ(5)); i += 1) drawCar(294 + i * 13, 220, 9, 14, "#c084fc");
-  for (let i = 0; i < icons(lerpQ(6)); i += 1) drawCar(118 - i * 13, 152, 9, 14, "#fbbf24");
-  for (let i = 0; i < icons(lerpQ(7)); i += 1) drawCar(118 - i * 13, 186, 9, 14, "#c084fc");
+  for (let i = 0; i < icons(lerpQ(0)); i += 1) drawCar(254, 118 - i * 13, 14, 9, "#0a84ff");
+  for (let i = 0; i < icons(lerpQ(1)); i += 1) drawCar(220, 118 - i * 13, 14, 9, "#af52de");
+  for (let i = 0; i < icons(lerpQ(2)); i += 1) drawCar(152, 294 + i * 13, 14, 9, "#0a84ff");
+  for (let i = 0; i < icons(lerpQ(3)); i += 1) drawCar(186, 294 + i * 13, 14, 9, "#af52de");
+  for (let i = 0; i < icons(lerpQ(4)); i += 1) drawCar(294 + i * 13, 254, 9, 14, "#ff9f0a");
+  for (let i = 0; i < icons(lerpQ(5)); i += 1) drawCar(294 + i * 13, 220, 9, 14, "#af52de");
+  for (let i = 0; i < icons(lerpQ(6)); i += 1) drawCar(118 - i * 13, 152, 9, 14, "#ff9f0a");
+  for (let i = 0; i < icons(lerpQ(7)); i += 1) drawCar(118 - i * 13, 186, 9, 14, "#af52de");
 
-  // Animated pass-through vehicles: straight glide OR smooth quadratic Bezier LHT turn!
+  // Animated pass-through vehicles: straight glide OR smooth quadratic Bezier LHT turn
   if (cur.served > 0 && !cur.switched) {
     if (p === 0) {
-      drawCar(254, 130 + t * 172, 14, 9, "#7dd3fc");
-      drawCar(152, 286 - t * 172, 14, 9, "#7dd3fc");
+      drawCar(254, 130 + t * 172, 14, 9, "#64d2ff");
+      drawCar(152, 286 - t * 172, 14, 9, "#64d2ff");
     } else if (p === 1) {
       const [nx, ny] = quadPoint([227, 130], [227, 255], [122, 261], t);
       const [sx, sy] = quadPoint([193, 290], [193, 165], [298, 159], t);
-      drawCar(nx - 6, ny - 6, 12, 12, "#e879f9");
-      drawCar(sx - 6, sy - 6, 12, 12, "#e879f9");
+      drawCar(nx - 6, ny - 6, 12, 12, "#bf5af2");
+      drawCar(sx - 6, sy - 6, 12, 12, "#bf5af2");
     } else if (p === 2) {
-      drawCar(286 - t * 172, 254, 9, 14, "#fde68a");
-      drawCar(130 + t * 172, 152, 9, 14, "#fde68a");
+      drawCar(286 - t * 172, 254, 9, 14, "#ffd60a");
+      drawCar(130 + t * 172, 152, 9, 14, "#ffd60a");
     } else {
       const [ex, ey] = quadPoint([290, 227], [165, 227], [159, 122], t);
       const [wx, wy] = quadPoint([130, 193], [255, 193], [261, 298], t);
-      drawCar(ex - 6, ey - 6, 12, 12, "#e879f9");
-      drawCar(wx - 6, wy - 6, 12, 12, "#e879f9");
+      drawCar(ex - 6, ey - 6, 12, 12, "#bf5af2");
+      drawCar(wx - 6, wy - 6, 12, 12, "#bf5af2");
     }
   }
 
-  // Center readout
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = '600 11.5px "IBM Plex Mono", monospace';
+  // Minimal center phase label inside the dark box
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.font = '600 11px ui-monospace, "SF Mono", Menlo, monospace';
   ctx.textAlign = "center";
   ctx.fillText(PHASE_NAMES[p].toUpperCase(), 210, 206);
-  ctx.font = '500 11px "IBM Plex Mono", monospace';
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(`Q: ${cur.totalQ}`, 210, 224);
+  ctx.font = '500 10.5px ui-monospace, "SF Mono", Menlo, monospace';
+  ctx.fillStyle = "rgba(255,255,255,0.58)";
+  ctx.fillText(`Queue ${cur.totalQ}`, 210, 223);
 
-  // Corner numeric badges showing Straight/Turn counts
+  // Soft frosted-white corner badges with subtle hairline
   const badge = (x, y, text) => {
-    ctx.fillStyle = "#14212d";
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.strokeStyle = "rgba(0,0,0,0.08)";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(x - 46, y - 13, 92, 24, 6);
+    ctx.roundRect(x - 47, y - 12, 94, 24, 12);
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = '600 11px "IBM Plex Mono", monospace';
+    ctx.stroke();
+    ctx.fillStyle = "#1d1d1f";
+    ctx.font = '600 10.5px ui-monospace, "SF Mono", Menlo, monospace';
     ctx.textAlign = "center";
-    ctx.fillText(text, x, y + 3);
+    ctx.fillText(text, x, y + 3.5);
   };
   badge(349, 44, `N S:${cur.queues[0]} T:${cur.queues[1]}`);
   badge(71, 376, `S S:${cur.queues[2]} T:${cur.queues[3]}`);
@@ -396,10 +428,10 @@ function drawIntersection(canvas, cur, prev, t) {
 
 function drawQueueChart() {
   const canvas = document.getElementById("chart-queues");
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width;
-  const h = canvas.height;
-  const pad = { l: 42, r: 16, t: 16, b: 26 };
+  const w = 1040;
+  const h = 210;
+  const ctx = setupHiDPI(canvas, w, h);
+  const pad = { l: 40, r: 16, t: 14, b: 26 };
   ctx.clearRect(0, 0, w, h);
 
   const a = SIM_STATE.traceA;
@@ -409,34 +441,49 @@ function drawQueueChart() {
   const xPos = (i) => pad.l + (i / (a.length - 1)) * (w - pad.l - pad.r);
   const yPos = (v) => pad.t + (1 - v / maxQ) * (h - pad.t - pad.b);
 
-  ctx.strokeStyle = "#e2e8f0";
+  ctx.strokeStyle = "rgba(0,0,0,0.06)";
   ctx.lineWidth = 1;
-  ctx.font = '500 11px "IBM Plex Mono", monospace';
-  ctx.fillStyle = "#64748b";
+  ctx.font = '500 10.5px ui-monospace, "SF Mono", Menlo, monospace';
+  ctx.fillStyle = "#86868b";
   for (let k = 0; k <= 4; k += 1) {
     const val = (maxQ * k) / 4;
     const y = yPos(val);
     ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
-    ctx.textAlign = "right"; ctx.fillText(Math.round(val), pad.l - 6, y + 4);
+    ctx.textAlign = "right"; ctx.fillText(Math.round(val), pad.l - 8, y + 3.5);
   }
   for (let min = 0; min <= 60; min += 10) {
     ctx.textAlign = "center";
     ctx.fillText(`${String(min).padStart(2, "0")}:00`, xPos(Math.min(a.length - 1, min * 4)), h - 6);
   }
 
-  const drawSeries = (trace, color) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    trace.forEach((d, i) => (i === 0 ? ctx.moveTo(xPos(i), yPos(d.totalQ)) : ctx.lineTo(xPos(i), yPos(d.totalQ))));
-    ctx.stroke();
-  };
-  drawSeries(b, "#dc2626");
-  drawSeries(a, "#0f766e");
+  // Right agent subtle slate line
+  ctx.strokeStyle = "#8e8e93";
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  b.forEach((d, i) => (i === 0 ? ctx.moveTo(xPos(i), yPos(d.totalQ)) : ctx.lineTo(xPos(i), yPos(d.totalQ))));
+  ctx.stroke();
+
+  // Left agent Apple Blue line with delicate gradient fill
+  const area = ctx.createLinearGradient(0, pad.t, 0, h - pad.b);
+  area.addColorStop(0, "rgba(0,113,227,0.14)");
+  area.addColorStop(1, "rgba(0,113,227,0)");
+  ctx.fillStyle = area;
+  ctx.beginPath();
+  ctx.moveTo(xPos(0), h - pad.b);
+  a.forEach((d, i) => ctx.lineTo(xPos(i), yPos(d.totalQ)));
+  ctx.lineTo(xPos(a.length - 1), h - pad.b);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = "#0071e3";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  a.forEach((d, i) => (i === 0 ? ctx.moveTo(xPos(i), yPos(d.totalQ)) : ctx.lineTo(xPos(i), yPos(d.totalQ))));
+  ctx.stroke();
 
   const cx = xPos(SIM_STATE.step);
-  ctx.strokeStyle = "#14212d";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(29,29,31,0.5)";
+  ctx.lineWidth = 1.4;
   ctx.setLineDash([4, 4]);
   ctx.beginPath(); ctx.moveTo(cx, pad.t); ctx.lineTo(cx, h - pad.b); ctx.stroke();
   ctx.setLineDash([]);
@@ -473,16 +520,16 @@ function renderSimFrame() {
   const deltaEl = document.getElementById("m-wait-delta");
   deltaEl.textContent =
     delta >= 0 ? `${delta.toFixed(1)}% lower wait than B` : `${Math.abs(delta).toFixed(1)}% higher wait than B`;
-  deltaEl.className = `metric-note ${delta >= 0 ? "good" : "bad"}`;
+  deltaEl.className = `kpi-note ${delta >= 0 ? "good" : "bad"}`;
 
   document.getElementById("m-peak").textContent = `${endA.peakQ} vs ${endB.peakQ}`;
   document.getElementById("m-served").textContent = `${endA.totalServed} vs ${endB.totalServed}`;
   document.getElementById("m-switches").textContent =
-    `Overflow: ${endA.totalOverflow}/${endB.totalOverflow} | Switches: ${endA.totalSwitches}/${endB.totalSwitches}`;
+    `Overflow ${endA.totalOverflow}/${endB.totalOverflow} · Switches ${endA.totalSwitches}/${endB.totalSwitches}`;
 
   const totalSec = curA.tick * 15;
   document.getElementById("sim-clock").textContent =
-    `Min ${String(Math.floor(totalSec / 60)).padStart(2, "0")}:${String(totalSec % 60).padStart(2, "0")} (Tick ${i + 1} / ${SIM_STATE.traceA.length})`;
+    `Min ${String(Math.floor(totalSec / 60)).padStart(2, "0")}:${String(totalSec % 60).padStart(2, "0")} · ${i + 1}/${SIM_STATE.traceA.length}`;
   document.getElementById("sim-scrubber").value = String(i);
   drawQueueChart();
 }
@@ -658,44 +705,44 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
 }
 
 function drawBoundaryCanvas(canvas, testPts, predictFn) {
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width, h = canvas.height;
+  const w = 320, h = 270;
+  const ctx = setupHiDPI(canvas, w, h);
   for (let py = 0; py < h; py += 4) {
     const y = 2.4 - (py / h) * 4.8;
     for (let px = 0; px < w; px += 4) {
-      ctx.fillStyle = predictFn(-2.4 + (px / w) * 4.8, y) === 1 ? "#fde2dc" : "#dceefb";
+      ctx.fillStyle = predictFn(-2.4 + (px / w) * 4.8, y) === 1 ? "rgba(255,149,0,0.16)" : "rgba(0,113,227,0.14)";
       ctx.fillRect(px, py, 4, 4);
     }
   }
   for (const p of testPts) {
     ctx.beginPath();
     ctx.arc(((p.x + 2.4) / 4.8) * w, ((2.4 - p.y) / 4.8) * h, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = p.label === 1 ? "#922b21" : "#1b4f72";
+    ctx.fillStyle = p.label === 1 ? "#ff6b00" : "#0071e3";
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
   }
 }
 
 function drawSimpleLine(canvas, values, color, label) {
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width, h = canvas.height, pad = { l: 42, r: 12, t: 12, b: 24 };
+  const w = 480, h = 190, pad = { l: 42, r: 12, t: 12, b: 24 };
+  const ctx = setupHiDPI(canvas, w, h);
   ctx.clearRect(0, 0, w, h);
   if (!values.length) return;
   const maxV = Math.max(...values, 0.1), minV = Math.min(...values, 0);
   const xPos = (i) => pad.l + (i / Math.max(values.length - 1, 1)) * (w - pad.l - pad.r);
   const yPos = (v) => pad.t + (1 - (v - minV) / Math.max(maxV - minV, 1e-6)) * (h - pad.t - pad.b);
-  ctx.strokeStyle = "#e2e8f0";
-  ctx.font = '500 10px "IBM Plex Mono", monospace';
-  ctx.fillStyle = "#64748b";
+  ctx.strokeStyle = "rgba(0,0,0,0.06)";
+  ctx.font = '500 10px ui-monospace, "SF Mono", Menlo, monospace';
+  ctx.fillStyle = "#86868b";
   for (let k = 0; k <= 3; k += 1) {
     const v = minV + ((maxV - minV) * k) / 3, y = yPos(v);
     ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
-    ctx.textAlign = "right"; ctx.fillText(v < 5 ? v.toFixed(2) : Math.round(v), pad.l - 5, y + 3);
+    ctx.textAlign = "right"; ctx.fillText(v < 5 ? v.toFixed(2) : Math.round(v), pad.l - 6, y + 3.5);
   }
-  ctx.textAlign = "center"; ctx.fillText(`${label} (epochs: ${values.length})`, (w + pad.l) / 2, h - 6);
-  ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.beginPath();
+  ctx.textAlign = "center"; ctx.fillText(`${label} (${values.length} epochs)`, (w + pad.l) / 2, h - 6);
+  ctx.strokeStyle = color; ctx.lineWidth = 2.1; ctx.beginPath();
   values.forEach((v, i) => (i === 0 ? ctx.moveTo(xPos(i), yPos(v)) : ctx.lineTo(xPos(i), yPos(v))));
   ctx.stroke();
 }
@@ -729,10 +776,10 @@ function renderDhakaTab() {
   document.getElementById("dhaka-caption").textContent =
     `${ds.source} — ${ds.date_start} to ${ds.date_end} (CC BY 4.0). 81 real Dhaka roads + Overture/OSM land-use + NASA GPM IMERG rainfall.`;
   document.getElementById("dhaka-kpis").innerHTML = `
-    <div class="metric-item"><span class="metric-label">Dhaka corridors</span><span class="metric-value">${ds.raw_corridors}</span><span class="metric-note">Real major roads</span></div>
-    <div class="metric-item"><span class="metric-label">Valid 10-min obs</span><span class="metric-value">${ds.total_valid_obs.toLocaleString()}</span><span class="metric-note">Apr–Jun 2026</span></div>
-    <div class="metric-item"><span class="metric-label">Exogenous features</span><span class="metric-value">${ds.n_features}</span><span class="metric-note">Zero leakage</span></div>
-    <div class="metric-item"><span class="metric-label">Rainy share</span><span class="metric-value">${(ds.rainy_share * 100).toFixed(1)}%</span><span class="metric-note">NASA GPM IMERG</span></div>
+    <div class="kpi-cell"><span class="kpi-label">Dhaka corridors</span><span class="kpi-value">${ds.raw_corridors}</span><span class="kpi-note">Major roads</span></div>
+    <div class="kpi-cell"><span class="kpi-label">Valid 10-min obs</span><span class="kpi-value">${ds.total_valid_obs.toLocaleString()}</span><span class="kpi-note">Apr–Jun 2026</span></div>
+    <div class="kpi-cell"><span class="kpi-label">Exogenous features</span><span class="kpi-value">${ds.n_features}</span><span class="kpi-note">Zero leakage</span></div>
+    <div class="kpi-cell"><span class="kpi-label">Rainy share</span><span class="kpi-value">${(ds.rainy_share * 100).toFixed(1)}%</span><span class="kpi-note">NASA GPM IMERG</span></div>
   `;
 
   const corrSelect = document.getElementById("p-corridor");
@@ -769,13 +816,16 @@ function updatePredictor() {
   const x = normalize(raw, bundle.mean, bundle.std);
   const names = bundle.class_names;
   const outputs = [
-    { name: "Perceptron (linear)", res: predictPerceptron(bundle.perceptron, x), color: "#d97706" },
-    { name: "Decision tree (CART)", res: predictTree(bundle.decision_tree, x), color: "#1d4ed8" },
-    { name: "MLP (backpropagation)", res: predictMLP(bundle.mlp, x), color: "#0f766e" },
+    { name: "Perceptron (linear)", res: predictPerceptron(bundle.perceptron, x) },
+    { name: "Decision tree (CART)", res: predictTree(bundle.decision_tree, x) },
+    { name: "MLP (backpropagation)", res: predictMLP(bundle.mlp, x) },
   ];
-  document.getElementById("pred-outputs").innerHTML = outputs.map(({ name, res, color }) => {
-    const probText = res.probs ? res.probs.map((p, i) => `${names[i]} ${(p * 100).toFixed(0)}%`).join("  ") : "Hard linear margin";
-    return `<div class="pred-box"><div class="model-name">${name}</div><div class="pred-label" style="color:${color}">${names[res.cls]}</div><div class="pred-prob">${probText}</div></div>`;
+  const tierColor = { Low: "#157f37", Medium: "#b25000", High: "#c62828" };
+  document.getElementById("pred-outputs").innerHTML = outputs.map(({ name, res }) => {
+    const label = names[res.cls];
+    const color = tierColor[label] || "#1d1d1f";
+    const probText = res.probs ? res.probs.map((p, i) => `${names[i]} ${(p * 100).toFixed(0)}%`).join(" · ") : "Linear margin output";
+    return `<div class="pred-box"><div class="model-name">${name}</div><div class="pred-label" style="color:${color}">${label}</div><div class="pred-prob">${probText}</div></div>`;
   }).join("");
 }
 
@@ -802,9 +852,9 @@ function renderPolicyMatrix(containerId, isEmpty) {
       let bestA = 0;
       for (let a = 1; a < 4; a += 1) if (q[a] > q[bestA]) bestA = a;
       const adv = q[bestA] - q[r];
-      const alpha = 0.14 + 0.72 * Math.min(1, adv / maxAdv);
-      const bg = `rgba(15,118,110,${alpha.toFixed(2)})`;
-      const fg = alpha > 0.52 ? "#ffffff" : "#14212d";
+      const alpha = 0.1 + 0.78 * Math.min(1, adv / maxAdv);
+      const bg = `rgba(0,113,227,${alpha.toFixed(2)})`;
+      const fg = alpha > 0.5 ? "#ffffff" : "#1d1d1f";
       const visits = q.reduce((acc, _, idx) => acc + agent.visit_counts[s][idx], 0);
       html += `<div class="hm-cell" style="background:${bg};color:${fg}"
         data-info="State ${s} | Cur ${PHASE_SHORT[r]} -> Best ${PHASE_SHORT[bestA]} | Adv=+${adv.toFixed(1)} | Visits=${visits}">${PHASE_SHORT[bestA]}</div>`;
@@ -861,13 +911,19 @@ function renderQTableTab() {
 }
 
 function bindTabs() {
-  const tabs = document.querySelectorAll(".tab");
+  const topbar = document.getElementById("topbar");
+  window.addEventListener("scroll", () => {
+    topbar.classList.toggle("scrolled", window.scrollY > 8);
+  }, { passive: true });
+
+  const tabs = document.querySelectorAll(".seg-btn");
   tabs.forEach((btn) => {
     btn.addEventListener("click", () => {
       tabs.forEach((t) => { t.classList.remove("active"); t.setAttribute("aria-selected", "false"); });
       document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active"); btn.setAttribute("aria-selected", "true");
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
     });
   });
 }
