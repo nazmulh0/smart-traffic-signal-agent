@@ -186,11 +186,13 @@ function runRealEpisode(agentKey, scenario) {
     const loss = isTurn ? 1 : 2;
     const effRate = switched ? Math.max(0, baseRate - loss) : baseRate;
     let served = 0;
-    for (const lane of PHASE_LANES[state.phase]) {
+    const servedPair = [0, 0];
+    PHASE_LANES[state.phase].forEach((lane, idx) => {
       const depart = Math.min(state.queues[lane], effRate);
       state.queues[lane] -= depart;
+      servedPair[idx] = depart;
       served += depart;
-    }
+    });
 
     let overflow = 0;
     let totalQ = 0;
@@ -216,6 +218,7 @@ function runRealEpisode(agentKey, scenario) {
       phase: state.phase,
       switched,
       served,
+      servedPair,
       overflow,
       totalOverflow,
       totalQ,
@@ -235,6 +238,33 @@ function quadPoint(p0, p1, p2, t) {
     mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0],
     mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1],
   ];
+}
+
+function quadAngle(p0, p1, p2, t) {
+  const mt = 1 - t;
+  const dx = 2 * mt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+  const dy = 2 * mt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+  return Math.atan2(dy, dx);
+}
+
+function drawOrientedCar(ctx, cx, cy, angle, color, length = 12, width = 8.5) {
+  // Draws a vehicle centered at (cx, cy) with front windshield facing +x in local space.
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath();
+  ctx.roundRect(-length / 2 + 0.8, -width / 2 + 1.2, length, width, 3);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(-length / 2, -width / 2, length, width, 3);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.48)";
+  ctx.beginPath();
+  ctx.roundRect(length * 0.08, -width / 2 + 1.6, length * 0.28, width - 3.2, 1.5);
+  ctx.fill();
+  ctx.restore();
 }
 
 function setupHiDPI(canvas, logicalW, logicalH) {
@@ -346,54 +376,57 @@ function drawIntersection(canvas, cur, prev, t) {
   lamp(136, 159, p === 2, "#30d158", "rgba(48,209,88,0.42)");
   lamp(136, 193, p === 3, "#ff9f0a", "rgba(255,159,10,0.42)");
 
-  // Sleek rounded vehicle icons with subtle shadow & windshield accent
-  const drawCar = (x, y, cw, ch, color) => {
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.beginPath();
-    ctx.roundRect(x + 0.5, y + 1.2, cw, ch, 3);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, cw, ch, 3);
-    ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.42)";
-    ctx.beginPath();
-    ctx.roundRect(x + 2, y + 1.5, Math.max(2, cw - 4), Math.max(2, ch * 0.28), 1.5);
-    ctx.fill();
-  };
+  // Oriented queued vehicles (angle points toward exact travel direction in LHT)
   const lerpQ = (idx) => {
     const a = prev ? prev.queues[idx] : cur.queues[idx];
     return a + (cur.queues[idx] - a) * t;
   };
   const icons = (q) => Math.min(7, Math.ceil(q / 3));
+  const A_SOUTH = Math.PI / 2;
+  const A_NORTH = -Math.PI / 2;
+  const A_WEST = Math.PI;
+  const A_EAST = 0;
 
-  for (let i = 0; i < icons(lerpQ(0)); i += 1) drawCar(254, 118 - i * 13, 14, 9, "#0a84ff");
-  for (let i = 0; i < icons(lerpQ(1)); i += 1) drawCar(220, 118 - i * 13, 14, 9, "#af52de");
-  for (let i = 0; i < icons(lerpQ(2)); i += 1) drawCar(152, 294 + i * 13, 14, 9, "#0a84ff");
-  for (let i = 0; i < icons(lerpQ(3)); i += 1) drawCar(186, 294 + i * 13, 14, 9, "#af52de");
-  for (let i = 0; i < icons(lerpQ(4)); i += 1) drawCar(294 + i * 13, 254, 9, 14, "#ff9f0a");
-  for (let i = 0; i < icons(lerpQ(5)); i += 1) drawCar(294 + i * 13, 220, 9, 14, "#af52de");
-  for (let i = 0; i < icons(lerpQ(6)); i += 1) drawCar(118 - i * 13, 152, 9, 14, "#ff9f0a");
-  for (let i = 0; i < icons(lerpQ(7)); i += 1) drawCar(118 - i * 13, 186, 9, 14, "#af52de");
+  for (let i = 0; i < icons(lerpQ(0)); i += 1) drawOrientedCar(ctx, 261, 122 - i * 13.5, A_SOUTH, "#0a84ff");
+  for (let i = 0; i < icons(lerpQ(1)); i += 1) drawOrientedCar(ctx, 227, 122 - i * 13.5, A_SOUTH, "#af52de");
+  for (let i = 0; i < icons(lerpQ(2)); i += 1) drawOrientedCar(ctx, 159, 298 + i * 13.5, A_NORTH, "#0a84ff");
+  for (let i = 0; i < icons(lerpQ(3)); i += 1) drawOrientedCar(ctx, 193, 298 + i * 13.5, A_NORTH, "#af52de");
+  for (let i = 0; i < icons(lerpQ(4)); i += 1) drawOrientedCar(ctx, 298 + i * 13.5, 261, A_WEST, "#ff9f0a");
+  for (let i = 0; i < icons(lerpQ(5)); i += 1) drawOrientedCar(ctx, 298 + i * 13.5, 227, A_WEST, "#af52de");
+  for (let i = 0; i < icons(lerpQ(6)); i += 1) drawOrientedCar(ctx, 122 - i * 13.5, 159, A_EAST, "#ff9f0a");
+  for (let i = 0; i < icons(lerpQ(7)); i += 1) drawOrientedCar(ctx, 122 - i * 13.5, 193, A_EAST, "#af52de");
 
-  // Animated pass-through vehicles: straight glide OR smooth quadratic Bezier LHT turn
-  if (cur.served > 0 && !cur.switched) {
+  // Pass-through cars animate ONLY on the exact lane(s) that actually discharged this tick.
+  if (!cur.switched) {
+    const [d0, d1] = cur.servedPair;
     if (p === 0) {
-      drawCar(254, 130 + t * 172, 14, 9, "#64d2ff");
-      drawCar(152, 286 - t * 172, 14, 9, "#64d2ff");
+      if (d0 > 0) drawOrientedCar(ctx, 261, 130 + t * 172, A_SOUTH, "#64d2ff");
+      if (d1 > 0) drawOrientedCar(ctx, 159, 290 - t * 172, A_NORTH, "#64d2ff");
     } else if (p === 1) {
-      const [nx, ny] = quadPoint([227, 130], [227, 255], [122, 261], t);
-      const [sx, sy] = quadPoint([193, 290], [193, 165], [298, 159], t);
-      drawCar(nx - 6, ny - 6, 12, 12, "#bf5af2");
-      drawCar(sx - 6, sy - 6, 12, 12, "#bf5af2");
+      if (d0 > 0) {
+        const p0 = [227, 130], p1 = [227, 255], p2 = [122, 261];
+        const [x, y] = quadPoint(p0, p1, p2, t);
+        drawOrientedCar(ctx, x, y, quadAngle(p0, p1, p2, t), "#bf5af2");
+      }
+      if (d1 > 0) {
+        const p0 = [193, 290], p1 = [193, 165], p2 = [298, 159];
+        const [x, y] = quadPoint(p0, p1, p2, t);
+        drawOrientedCar(ctx, x, y, quadAngle(p0, p1, p2, t), "#bf5af2");
+      }
     } else if (p === 2) {
-      drawCar(286 - t * 172, 254, 9, 14, "#ffd60a");
-      drawCar(130 + t * 172, 152, 9, 14, "#ffd60a");
+      if (d0 > 0) drawOrientedCar(ctx, 290 - t * 172, 261, A_WEST, "#ffd60a");
+      if (d1 > 0) drawOrientedCar(ctx, 130 + t * 172, 159, A_EAST, "#ffd60a");
     } else {
-      const [ex, ey] = quadPoint([290, 227], [165, 227], [159, 122], t);
-      const [wx, wy] = quadPoint([130, 193], [255, 193], [261, 298], t);
-      drawCar(ex - 6, ey - 6, 12, 12, "#bf5af2");
-      drawCar(wx - 6, wy - 6, 12, 12, "#bf5af2");
+      if (d0 > 0) {
+        const p0 = [290, 227], p1 = [165, 227], p2 = [159, 122];
+        const [x, y] = quadPoint(p0, p1, p2, t);
+        drawOrientedCar(ctx, x, y, quadAngle(p0, p1, p2, t), "#bf5af2");
+      }
+      if (d1 > 0) {
+        const p0 = [130, 193], p1 = [255, 193], p2 = [261, 298];
+        const [x, y] = quadPoint(p0, p1, p2, t);
+        drawOrientedCar(ctx, x, y, quadAngle(p0, p1, p2, t), "#bf5af2");
+      }
     }
   }
 
@@ -489,31 +522,12 @@ function drawQueueChart() {
   ctx.setLineDash([]);
 }
 
-function renderSimFrame() {
-  const i = SIM_STATE.step;
-  const curA = SIM_STATE.traceA[i];
-  const prevA = i > 0 ? SIM_STATE.traceA[i - 1] : curA;
-  const curB = SIM_STATE.traceB[i];
-  const prevB = i > 0 ? SIM_STATE.traceB[i - 1] : curB;
-  if (!curA || !curB) return;
+let LAST_HUD_STEP = -1;
 
-  drawIntersection(document.getElementById("canvas-a"), curA, prevA, SIM_STATE.interp);
-  drawIntersection(document.getElementById("canvas-b"), curB, prevB, SIM_STATE.interp);
-
-  const badgeA = document.getElementById("badge-a");
-  badgeA.textContent = PHASE_NAMES[curA.phase];
-  badgeA.className = `phase-pill ${curA.phase === 1 || curA.phase === 3 ? "ew" : ""}`;
-  const badgeB = document.getElementById("badge-b");
-  badgeB.textContent = PHASE_NAMES[curB.phase];
-  badgeB.className = `phase-pill ${curB.phase === 1 || curB.phase === 3 ? "ew" : ""}`;
-
-  document.getElementById("stats-a").textContent =
-    `Wait: ${curA.avgWait.toFixed(2)} | Peak: ${curA.peakQ} | Served: ${curA.totalServed} | Overflow: ${curA.totalOverflow}`;
-  document.getElementById("stats-b").textContent =
-    `Wait: ${curB.avgWait.toFixed(2)} | Peak: ${curB.peakQ} | Served: ${curB.totalServed} | Overflow: ${curB.totalOverflow}`;
-
+function updateEpisodeKPIs() {
   const endA = SIM_STATE.traceA[SIM_STATE.traceA.length - 1];
   const endB = SIM_STATE.traceB[SIM_STATE.traceB.length - 1];
+  if (!endA || !endB) return;
   const delta = ((endB.avgWait - endA.avgWait) / Math.max(endB.avgWait, 1e-6)) * 100;
   document.getElementById("m-wait-a").textContent = endA.avgWait.toFixed(2);
   document.getElementById("m-wait-b").textContent = endB.avgWait.toFixed(2);
@@ -526,6 +540,33 @@ function renderSimFrame() {
   document.getElementById("m-served").textContent = `${endA.totalServed} vs ${endB.totalServed}`;
   document.getElementById("m-switches").textContent =
     `Overflow ${endA.totalOverflow}/${endB.totalOverflow} · Switches ${endA.totalSwitches}/${endB.totalSwitches}`;
+}
+
+function renderSimFrame(forceChart = false) {
+  const i = SIM_STATE.step;
+  const curA = SIM_STATE.traceA[i];
+  const prevA = i > 0 ? SIM_STATE.traceA[i - 1] : curA;
+  const curB = SIM_STATE.traceB[i];
+  const prevB = i > 0 ? SIM_STATE.traceB[i - 1] : curB;
+  if (!curA || !curB) return;
+
+  drawIntersection(document.getElementById("canvas-a"), curA, prevA, SIM_STATE.interp);
+  drawIntersection(document.getElementById("canvas-b"), curB, prevB, SIM_STATE.interp);
+
+  if (!forceChart && i === LAST_HUD_STEP) return;
+  LAST_HUD_STEP = i;
+
+  const badgeA = document.getElementById("badge-a");
+  badgeA.textContent = PHASE_NAMES[curA.phase];
+  badgeA.className = `phase-pill ${curA.phase === 1 || curA.phase === 3 ? "ew" : ""}`;
+  const badgeB = document.getElementById("badge-b");
+  badgeB.textContent = PHASE_NAMES[curB.phase];
+  badgeB.className = `phase-pill ${curB.phase === 1 || curB.phase === 3 ? "ew" : ""}`;
+
+  document.getElementById("stats-a").textContent =
+    `Wait: ${curA.avgWait.toFixed(2)} | Peak: ${curA.peakQ} | Served: ${curA.totalServed} | Overflow: ${curA.totalOverflow}`;
+  document.getElementById("stats-b").textContent =
+    `Wait: ${curB.avgWait.toFixed(2)} | Peak: ${curB.peakQ} | Served: ${curB.totalServed} | Overflow: ${curB.totalOverflow}`;
 
   const totalSec = curA.tick * 15;
   document.getElementById("sim-clock").textContent =
@@ -542,11 +583,13 @@ function rebuildSimulation() {
   SIM_STATE.traceA = runRealEpisode(agentA, scenario);
   SIM_STATE.traceB = runRealEpisode(agentB, scenario);
   SIM_STATE.interp = 1;
+  LAST_HUD_STEP = -1;
   document.getElementById("label-a").textContent = AGENT_LABELS[agentA];
   document.getElementById("label-b").textContent = AGENT_LABELS[agentB];
   document.getElementById("legend-a").textContent = AGENT_LABELS[agentA];
   document.getElementById("legend-b").textContent = AGENT_LABELS[agentB];
-  renderSimFrame();
+  updateEpisodeKPIs();
+  renderSimFrame(true);
 }
 
 function simLoop(ts) {
@@ -657,14 +700,18 @@ function predictJSTree(node, x, y) {
   return cur.pred;
 }
 
-function trainJSMLP(train, hidden = 16, epochs = 140) {
+function trainJSMLP(train, hidden = 16, epochs = 260) {
   const rng = mulberry32(42);
   const s1 = Math.sqrt(2 / (2 + hidden)), s2 = Math.sqrt(2 / (hidden + 1));
   const W1 = Array.from({ length: 2 }, () => Array.from({ length: hidden }, () => randNormal(rng) * s1));
   const b1 = new Array(hidden).fill(0);
   const W2 = Array.from({ length: hidden }, () => randNormal(rng) * s2);
   let b2 = 0;
-  const lr = 0.25, lossHist = [], n = train.length;
+  const vW1 = W1.map((row) => row.map(() => 0));
+  const vb1 = new Array(hidden).fill(0);
+  const vW2 = new Array(hidden).fill(0);
+  let vb2 = 0;
+  const lr = 0.8, momentum = 0.85, lossHist = [], n = train.length;
   for (let ep = 0; ep < epochs; ep += 1) {
     const gW1 = Array.from({ length: 2 }, () => new Array(hidden).fill(0));
     const gb1 = new Array(hidden).fill(0), gW2 = new Array(hidden).fill(0);
@@ -688,10 +735,12 @@ function trainJSMLP(train, hidden = 16, epochs = 140) {
       }
     }
     for (let j = 0; j < hidden; j += 1) {
-      W2[j] -= lr * gW2[j]; b1[j] -= lr * gb1[j];
-      W1[0][j] -= lr * gW1[0][j]; W1[1][j] -= lr * gW1[1][j];
+      vW2[j] = momentum * vW2[j] - lr * gW2[j]; W2[j] += vW2[j];
+      vb1[j] = momentum * vb1[j] - lr * gb1[j]; b1[j] += vb1[j];
+      vW1[0][j] = momentum * vW1[0][j] - lr * gW1[0][j]; W1[0][j] += vW1[0][j];
+      vW1[1][j] = momentum * vW1[1][j] - lr * gW1[1][j]; W1[1][j] += vW1[1][j];
     }
-    b2 -= lr * gb2;
+    vb2 = momentum * vb2 - lr * gb2; b2 += vb2;
     lossHist.push(loss / n);
   }
   return {
@@ -855,7 +904,7 @@ function renderPolicyMatrix(containerId, isEmpty) {
       const alpha = 0.1 + 0.78 * Math.min(1, adv / maxAdv);
       const bg = `rgba(0,113,227,${alpha.toFixed(2)})`;
       const fg = alpha > 0.5 ? "#ffffff" : "#1d1d1f";
-      const visits = q.reduce((acc, _, idx) => acc + agent.visit_counts[s][idx], 0);
+      const visits = agent.visit_counts[s].reduce((acc, v) => acc + v, 0);
       html += `<div class="hm-cell" style="background:${bg};color:${fg}"
         data-info="State ${s} | Cur ${PHASE_SHORT[r]} -> Best ${PHASE_SHORT[bestA]} | Adv=+${adv.toFixed(1)} | Visits=${visits}">${PHASE_SHORT[bestA]}</div>`;
     }
@@ -923,6 +972,11 @@ function bindTabs() {
       document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active"); btn.setAttribute("aria-selected", "true");
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      if (btn.dataset.tab !== "sim" && SIM_STATE.playing) {
+        SIM_STATE.playing = false;
+        document.getElementById("sim-play").textContent = "Play";
+        if (SIM_STATE.rafId) cancelAnimationFrame(SIM_STATE.rafId);
+      }
       window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
     });
   });
